@@ -66,6 +66,7 @@ def fetch_champion(slug,stop=None):
         with httpx.stream("GET",url,timeout=30,follow_redirects=False,headers={"User-Agent":"ChessBuilder/0.1"}) as r:
             r.raise_for_status()
             for chunk in r.iter_bytes():
+                if stop is not None and stop.is_set():return {"added":0,"duplicates":0,"errors":[],"interrupted":True}
                 size+=len(chunk)
                 if size>MAX_BYTES:raise ValueError("ZIP excede limite")
                 chunks.append(chunk)

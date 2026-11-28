@@ -31,3 +31,13 @@ def test_interrupted_import_does_not_mark_ready(tmp_path,monkeypatch):
     monkeypatch.setattr("chessbuilder.history_setup.fetch_champion",interrupted)
     provision(stop,(("champions","Fischer"),))
     assert next(x for x in status()["collections"] if x["slug"]=="Fischer")["status"]=="pending"
+
+def test_collection_positions_are_scoped(tmp_path,monkeypatch):
+    from chessbuilder.historical import Curate,curate,positions
+    monkeypatch.setenv("CHESSBUILDER_DATA_DIR",str(tmp_path));migrate()
+    a=import_corpus(Corpus(edition="Champion:Fischer",provenance="https://www.pgnmentor.com/players/Fischer.zip",pgn=PGN))
+    b=import_corpus(Corpus(edition="WorldChamp1972",provenance="https://www.pgnmentor.com/events/WorldChamp1972.pgn",pgn=PGN.replace("e4 e5","d4 d5")))
+    gid=games(corpus_id=a["corpus_id"],limit=50,offset=0)[0]["id"]
+    curate(Curate(game_id=gid,ply=1))
+    assert len(positions(kind="champions",corpus_id=a["corpus_id"]))==1
+    assert positions(kind="championships",corpus_id=b["corpus_id"])==[]

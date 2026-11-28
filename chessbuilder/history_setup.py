@@ -34,7 +34,7 @@ def provision(stop,collections=COLLECTIONS):
             fn=fetch_champion if kind=="champions" else fetch_edition
             r=fn(slug,stop)
             count=r["added"]+r["duplicates"];rejected=len(r["errors"])
-            if r.get("interrupted"):
+            if r.get("interrupted") or stop.is_set():
                 record(k,"pending",count,rejected);break
             if not count:record(k,"failed",count,rejected,"Nenhuma partida válida recebida")
             else:record(k,"warnings" if rejected else "ready",count,rejected)
