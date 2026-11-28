@@ -44,7 +44,7 @@ def migrate(path=None):
     with connect(path) as conn:
         conn.execute("PRAGMA journal_mode=WAL")
         version = conn.execute("PRAGMA user_version").fetchone()[0]
-        if version > 10:
+        if version > 11:
             raise RuntimeError("Database schema is newer than this application")
         if version == 0:
             conn.executescript("BEGIN IMMEDIATE;"+SCHEMA+"PRAGMA user_version=1; COMMIT;")
@@ -66,6 +66,16 @@ def migrate(path=None):
             conn.executescript("BEGIN IMMEDIATE;"+ASSISTANT_SCHEMA+"PRAGMA user_version=9; COMMIT;")
         if version < 10:
             conn.executescript("BEGIN IMMEDIATE;"+ACCOUNT_SCHEMA+"PRAGMA user_version=10; COMMIT;")
+
+        if version < 11:
+            conn.executescript("BEGIN IMMEDIATE;"+HISTORY_SETUP_SCHEMA+"PRAGMA user_version=11; COMMIT;")
+
+HISTORY_SETUP_SCHEMA = """
+CREATE TABLE IF NOT EXISTS historical_setup(
+ collection TEXT PRIMARY KEY, status TEXT NOT NULL, processed INTEGER NOT NULL DEFAULT 0,
+ rejected INTEGER NOT NULL DEFAULT 0, error TEXT);
+CREATE INDEX IF NOT EXISTS historical_entries_game ON historical_entries(game_id);
+"""
 
 TRAINING_SCHEMA = """
 CREATE TABLE IF NOT EXISTS training_items(

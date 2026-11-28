@@ -1,0 +1,33 @@
+import threading
+from chessbuilder.db import migrate,connect
+from chessbuilder.historical import Corpus,import_corpus,games,catalog
+from chessbuilder.history_setup import provision,status
+PGN='[White "Fischer"]\n[Black "Spassky"]\n[Result "*"]\n\n1. e4 e5 *'
+def test_collections_separate_and_shared_game(tmp_path,monkeypatch):
+    monkeypatch.setenv("CHESSBUILDER_DATA_DIR",str(tmp_path));migrate()
+    a=import_corpus(Corpus(edition="Champion:Fischer",provenance="https://www.pgnmentor.com/players/Fischer.zip",pgn=PGN))
+    b=import_corpus(Corpus(edition="WorldChamp1972",provenance="https://www.pgnmentor.com/events/WorldChamp1972.pgn",pgn=PGN))
+    assert a["corpus_id"]!=b["corpus_id"]
+    assert games(kind="champions",limit=50,offset=0)[0]["id"]==games(kind="championships",limit=50,offset=0)[0]["id"]
+    assert games(kind="championships",corpus_id=a["corpus_id"],limit=50,offset=0)==[]
+    assert games(kind="other",limit=50,offset=0)==[]
+    assert {x["kind"] for x in catalog()["corpora"]}=={"champions","championships"}
+def test_provision_checkpoints(tmp_path,monkeypatch):
+    monkeypatch.setenv("CHESSBUILDER_DATA_DIR",str(tmp_path));migrate()
+    calls=[]
+    def fake(slug,stop):
+        calls.append(slug);return {"added":1,"duplicates":0,"errors":[]}
+    monkeypatch.setattr("chessbuilder.history_setup.fetch_champion",fake)
+    collections=(("champions","Fischer"),)
+    provision(threading.Event(),collections);provision(threading.Event(),collections)
+    assert calls==["Fischer"]
+    assert next(x for x in status()["collections"] if x["slug"]=="Fischer")["status"]=="ready"
+    with connect() as c:assert c.execute("SELECT COUNT(*) FROM jobs").fetchone()[0]==0
+def test_interrupted_import_does_not_mark_ready(tmp_path,monkeypatch):
+    monkeypatch.setenv("CHESSBUILDER_DATA_DIR",str(tmp_path));migrate()
+    stop=threading.Event()
+    def interrupted(slug,event):
+        event.set();return {"added":2,"duplicates":0,"errors":[],"interrupted":True}
+    monkeypatch.setattr("chessbuilder.history_setup.fetch_champion",interrupted)
+    provision(stop,(("champions","Fischer"),))
+    assert next(x for x in status()["collections"] if x["slug"]=="Fischer")["status"]=="pending"
