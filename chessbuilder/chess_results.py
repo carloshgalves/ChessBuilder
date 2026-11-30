@@ -56,6 +56,7 @@ class Page(HTMLParser):
         self.tables = []
         self.headings = []
         self.links = []
+        self.row_links = {}
         self.forms = []
         self.stack = []
         self.row = None
@@ -79,6 +80,7 @@ class Page(HTMLParser):
             self.heading = []
         elif tag == "a":
             self.anchor = (a.get("href", ""), [])
+            if self.row is not None: self.row_links.setdefault(id(self.row), []).append(self.anchor)
         elif tag == "form":
             self.form = {"action": a.get("action", ""), "inputs": []}
             self.forms.append(self.form)
@@ -140,7 +142,7 @@ def rows(page, required):
             if all(any(alias in ks for alias in choices) for choices in required):
                 for vals in table[i+1:]:
                     if len(vals) >= len(ks):
-                        yield dict(zip(ks, vals[:len(ks)]))
+                        yield {**dict(zip(ks, vals[:len(ks)])), "__links": [(href," ".join("".join(parts).split())) for href,parts in page.row_links.get(id(vals),[])]}
                 return
 
 def pick(d, *names):
@@ -310,3 +312,51 @@ def history(tid:int,snr:int):
         return {"events":matches,"search_url":BASE+"/SpielerSuche.aspx?lan=10",
             "fide_url":f"https://ratings.fide.com/profile/{player['fide_id']}" if player["fide_id"] else None,
             "scope":"Eventos importados localmente; sem FIDE ID não há associação automática entre torneios."}
+
+def search_form(page, fide_id):
+    """Only submit a recognized public FIDE-ID search field and search button."""
+    for form in page.forms:
+        inputs=form["inputs"]
+        field=next((i for i in inputs if i.get("name") and i.get("type","text").lower() in ("text","number","search") and "fide" in key(i.get("name","")+i.get("id",""))),None)
+        button=next((i for i in inputs if i.get("name") and i.get("type","").lower()=="submit" and ("search" in normalized(i.get("value","")) or "suche" in key(i.get("name","")))),None)
+        if not field or not button: continue
+        data={i["name"]:i.get("value","") for i in inputs if i.get("name") and (i.get("type","").lower()=="hidden" or (i.get("type","text").lower() in ("text","number","search")) or (i.get("type","").lower() in ("checkbox","radio") and "checked" in i))}
+        data[field["name"]]=fide_id
+        data[button["name"]]=button.get("value","")
+        return form["action"],data
+    raise ValueError("Formulário de pesquisa não reconhecido")
+
+def search_results(page, final, fide_id):
+    result={}
+    recognized=False
+    for row in rows(page,[("fideid",),("tournament","tournamentname","nameoftournament")]):
+        recognized=True
+        if pick(row,"fideid").strip()!=fide_id: continue
+        for href, label in row["__links"]:
+            try: tid=event_id(urljoin(final,href))
+            except ValueError: continue
+            result[tid]={"event_id":tid,"title":pick(row,"tournament","tournamentname","nameoftournament") or label,"url":event_url(tid)}
+    if not recognized:
+        raise ValueError("Não foi possível reconhecer a lista de resultados da pesquisa")
+    return list(result.values())[:100]
+
+@router.get("/history/{tid}/{snr}/discover")
+def discover(tid:int,snr:int):
+    with connect() as c:
+        schema(c); e=get_event(c,tid)
+        p=next((x for x in e["players"] if x["snr"]==snr),None)
+        if not p: raise HTTPException(404,"Jogador não encontrado")
+        if not p["fide_id"]: raise HTTPException(422,"A pesquisa automática exige FIDE ID; use a pesquisa manual por nome.")
+    try:
+        with client() as h:
+            page,final=request(h,BASE+"/SpielerSuche.aspx?lan=1")
+            action,data=search_form(page,p["fide_id"])
+            destination=urljoin(final,action or final)
+            if urlsplit(destination).path.lower() not in ("/spielersuche.aspx","/test/spielersuche.aspx"):
+                raise ValueError("Destino da pesquisa inesperado")
+            time.sleep(.5)
+            response,final=request(h,destination,data)
+            results=search_results(response,final,p["fide_id"])
+        return {"events":results,"scope":"Resultados reconhecidos da consulta pública por FIDE ID (até 100; cobertura não garantida)."}
+    except (httpx.HTTPError,ValueError) as exc:
+        raise HTTPException(502,"Pesquisa automática indisponível; use o link de pesquisa externa.") from exc
