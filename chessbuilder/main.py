@@ -85,3 +85,6 @@ app.include_router(champions_router)
 
 from chessbuilder.history_setup import router as history_setup_router
 app.include_router(history_setup_router)
+
+from chessbuilder.bibliography import router as bibliography_router
+app.include_router(bibliography_router)
