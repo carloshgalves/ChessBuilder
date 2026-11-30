@@ -38,3 +38,29 @@ def test_missing_delta_and_rating_modalities():
 def test_nested_tables():
     page=Page("<table><tr><td>"+table([["No.","Name"],[1,"Ana"]])+"</td></tr><tr><td>footer</td></tr></table>")
     assert roster(page)[0]["name"]=="Ana"
+
+def test_public_search_form_and_identity_scoping():
+    from chessbuilder.chess_results import search_form, search_results
+    page=Page('<form action="SpielerSuche.aspx"><input name="__VIEWSTATE" type="hidden" value="state"><input name="txtFideId" type="text"><input name="btnSearch" type="submit" value="Search"></form>')
+    action,data=search_form(page,"123456")
+    assert action=="SpielerSuche.aspx" and data["txtFideId"]=="123456" and data["__VIEWSTATE"]=="state"
+    result=Page(table([["Fide-ID","Tournament"],["123456",'<a href="/tnr123.aspx?art=9">A</a>'],["123456",'<a href="https://evil.test/tnr456.aspx">B</a>'],["999999",'<a href="/tnr789.aspx">C</a>']]))
+    assert [x["event_id"] for x in search_results(result,"https://chess-results.com/SpielerSuche.aspx","123456")]==[123]
+
+def test_import_persistence_and_history(tmp_path, monkeypatch):
+    from chessbuilder import chess_results as cr
+    monkeypatch.setenv("CHESSBUILDER_DATA_DIR",str(tmp_path))
+    def fake_page(client,url):
+        if "art=0" in url:
+            return Page("<h2>Evento de teste</h2>"+table([["No.","Name","FideID","RtgI"],[1,"Pessoa, Ana","123456",1717],[2,"Pessoa, Bia","654321",1800]]))
+        return Page(table([["Rk.","SNo","Name","Pts."],[1,2,"Pessoa, Bia",3],[2,1,"Pessoa, Ana",2]]))
+    monkeypatch.setattr(cr,"get_page",fake_page)
+    monkeypatch.setattr(cr.time,"sleep",lambda _:None)
+    first=cr.import_event(cr.ImportEvent(url="https://chess-results.com/tnr123.aspx",name="Ana Pessoa"))
+    assert first["selected"]==1 and len(cr.events())==1
+    cr.import_event(cr.ImportEvent(url="https://chess-results.com/tnr456.aspx",name=""))
+    assert len(cr.history(123,1)["events"])==2
+    cr.select_player(123,cr.Selection(snr=2))
+    assert next(e for e in cr.events() if e["id"]==123)["selected"]==2
+    cr.import_event(cr.ImportEvent(url="https://s1.chess-results.com/tnr123.aspx?lan=10",name=""))
+    assert len(cr.events())==2
