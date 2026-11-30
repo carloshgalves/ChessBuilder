@@ -44,7 +44,7 @@ def migrate(path=None):
     with connect(path) as conn:
         conn.execute("PRAGMA journal_mode=WAL")
         version = conn.execute("PRAGMA user_version").fetchone()[0]
-        if version > 11:
+        if version > 12:
             raise RuntimeError("Database schema is newer than this application")
         if version == 0:
             conn.executescript("BEGIN IMMEDIATE;"+SCHEMA+"PRAGMA user_version=1; COMMIT;")
@@ -69,6 +69,9 @@ def migrate(path=None):
 
         if version < 11:
             conn.executescript("BEGIN IMMEDIATE;"+HISTORY_SETUP_SCHEMA+"PRAGMA user_version=11; COMMIT;")
+
+        if version < 12:
+            conn.executescript("BEGIN IMMEDIATE;"+BIBLIOGRAPHY_SCHEMA+"PRAGMA user_version=12; COMMIT;")
 
 HISTORY_SETUP_SCHEMA = """
 CREATE TABLE IF NOT EXISTS historical_setup(
@@ -168,4 +171,40 @@ INSERT OR IGNORE INTO game_accounts(game_id,account_id,player_color)
  SELECT g.id,a.id,CASE WHEN a.username=g.white COLLATE NOCASE THEN 'white' ELSE 'black' END
  FROM games g JOIN accounts a ON a.source=g.source AND (a.username=g.white COLLATE NOCASE OR a.username=g.black COLLATE NOCASE);
 CREATE INDEX IF NOT EXISTS jobs_status_priority ON jobs(status,priority,game_id);
+"""
+
+BIBLIOGRAPHY_SCHEMA = """
+CREATE TABLE IF NOT EXISTS book_fragments(
+ id INTEGER PRIMARY KEY,
+ material_id INTEGER NOT NULL REFERENCES book_materials(id),
+ source_key TEXT NOT NULL,
+ kind TEXT NOT NULL CHECK(kind IN ('comment','exercise','solution')),
+ page_start INTEGER, page_end INTEGER, printed_page TEXT,
+ chapter TEXT NOT NULL DEFAULT '', exercise_label TEXT,
+ source_method TEXT NOT NULL CHECK(source_method IN ('manual','digital','ocr','pgn')),
+ raw_text TEXT NOT NULL, corrected_text TEXT,
+ raw_metadata TEXT NOT NULL DEFAULT '{}',
+ status TEXT NOT NULL DEFAULT 'draft' CHECK(status IN ('draft','approved')),
+ fen TEXT, position_key TEXT, game_id INTEGER REFERENCES games(id),
+ path_uci TEXT, relation TEXT CHECK(relation IN ('before','after','position')),
+ focus_uci TEXT, nags TEXT NOT NULL DEFAULT '[]',
+ exercise_id INTEGER REFERENCES book_fragments(id),
+ author_lines TEXT NOT NULL DEFAULT '[]',
+ revision INTEGER NOT NULL DEFAULT 0,
+ created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+ UNIQUE(material_id,source_key),
+ CHECK(page_start IS NULL OR page_start>=1),
+ CHECK(page_end IS NULL OR (page_start IS NOT NULL AND page_end>=page_start)),
+ CHECK(kind!='solution' OR exercise_label IS NOT NULL),
+ CHECK(kind!='exercise' OR exercise_label IS NOT NULL),
+ CHECK(kind='solution' OR exercise_id IS NULL),
+ CHECK(status!='approved' OR fen IS NOT NULL),
+ CHECK(status!='approved' OR kind!='solution' OR exercise_id IS NOT NULL)
+);
+CREATE INDEX IF NOT EXISTS book_fragments_material ON book_fragments(material_id,kind,status,id);
+CREATE INDEX IF NOT EXISTS book_fragments_position ON book_fragments(position_key,status);
+CREATE INDEX IF NOT EXISTS book_fragments_exercise ON book_fragments(material_id,chapter,exercise_label,kind);
+CREATE INDEX IF NOT EXISTS book_fragments_game ON book_fragments(game_id,status);
+CREATE INDEX IF NOT EXISTS book_fragments_solution ON book_fragments(exercise_id,status);
+CREATE UNIQUE INDEX IF NOT EXISTS book_fragments_approved_exercise ON book_fragments(material_id,chapter,exercise_label) WHERE kind='exercise' AND status='approved';
 """
