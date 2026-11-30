@@ -4,7 +4,7 @@
 
 Plataforma local de análise e treinamento de xadrez baseada no histórico de partidas do jogador. O Chess Builder conecta análise computacional, diagnóstico de competências e prática personalizada em um ciclo contínuo de aprendizagem.
 
-> Status: em desenvolvimento, com as fases F0–F16 integradas e validações adicionais em andamento. Acompanhe as [issues do projeto](https://github.com/carloshgalves/ChessBuilder/issues).
+> Status: em desenvolvimento, com as fases F0–F29 integradas, F30 em desenvolvimento e o roadmap bibliográfico F31–F46 definido. Acompanhe as [issues do projeto](https://github.com/carloshgalves/ChessBuilder/issues).
 
 ## Funcionalidades
 
@@ -83,6 +83,44 @@ A aplicação é single-user, executada localmente, com análise progressiva, ca
 | F14 | [Bots e calibração](../../issues/15) | P1 |
 | F15 | [Preparação para torneios](../../issues/16) | P2 |
 | F16 | [Extensão opcional de explicações](../../issues/17) | P2 |
+
+| F17 | [Análise seletiva](../../issues/36) | P0 |
+| F18 | [Identidade de contas e paginação](../../issues/38) | P0 |
+| F19 | [Replay e metadados](../../pull/40) | P0 |
+| F20 | [Gestão do tempo e reprodução](../../issues/41) | P1 |
+| F21 | [Análise livre e setas](../../issues/43) | P0 |
+| F22 | [Busca econômica e benchmark](../../issues/45) | P0 |
+| F23 | [Reconhecimento calibrado de diagramas](../../issues/47) | P1 |
+| F24 | [Explicações estratégicas](../../issues/49) | P1 |
+| F25 | [Calibração de adversários](../../issues/51) | P1 |
+| F26 | [Treinamento adaptativo](../../issues/53) | P1 |
+| F27 | [Acervo dos campeões mundiais](../../issues/55) | P1 |
+| F28 | [Interface centrada no tabuleiro](../../issues/57) | P0 |
+| F29 | [Biblioteca histórica automática](../../pull/59) | P1 |
+| F30 | [Torneios presenciais via Chess-Results](../../issues/60) | P1 |
+
+### Roadmap bibliográfico (F31–F46)
+
+| Fase | Entrega | Prioridade |
+| --- | --- | --- |
+| F31 | [Modelo unificado de comentários bibliográficos e soluções](../../issues/62) | P1 |
+| F32 | Indexação e pesquisa de partidas históricas | P1 |
+| F33 | Identificador de notações enxadrísticas | P1 |
+| F34 | Extração estrutural de PDFs digitais | P1 |
+| F35 | Associação de comentários a PGNs históricos | P1 |
+| F36 | Reconstrução de partidas sem PGN de referência | P1 |
+| F37 | OCR seletivo com processamento retomável | P1 |
+| F38 | Detecção automática de diagramas e exercícios numerados | P1 |
+| F39 | Indexação independente das seções de soluções | P1 |
+| F40 | Associação e validação de exercícios e soluções | P1 |
+| F41 | Importador de livros de estrutura mista | P1 |
+| F42 | Interface de revisão e calibração por edição | P1 |
+| F43 | Consulta bibliográfica por posição | P1 |
+| F44 | Integração com Woodpecker e treinador diário | P1 |
+| F45 | Busca de posições estrategicamente semelhantes | P2 |
+| F46 | Resolução opcional de ambiguidades por LLM | P2 |
+
+Princípios: PGN-first para partidas comentadas; position-first para posições históricas ou compostas; index-first para exercícios e respostas separados. Identificar partidas por jogadores, evento, ano e confirmação progressiva por lances/diagramas; extrair a partida inteira apenas quando não houver referência adequada. Soluções de livros são independentes do lance histórico e do Stockfish. Não exigir idioma como configuração do usuário; reconhecer notação e preservar a transcrição original. OCR seletivo, processamento local retomável, revisão de ambiguidades, sem LLM obrigatório. A F46 é opt-in. Materiais privados e resultados extraídos não entram no Git.
 
 ## Fontes e ferramentas
 
