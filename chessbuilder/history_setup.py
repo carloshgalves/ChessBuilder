@@ -1,0 +1,61 @@
+"""Initial local provisioning, independent of the Stockfish queue."""
+import os
+import threading
+import logging
+from fastapi import APIRouter
+from chessbuilder.db import connect
+from chessbuilder.champions import CHAMPIONS,fetch_champion
+from chessbuilder.historical import EDITION_IDS,fetch_edition
+
+router=APIRouter(prefix="/api/historical")
+log=logging.getLogger(__name__)
+COLLECTIONS=tuple(("championships",e) for e in EDITION_IDS)+tuple(("champions",x[0]) for x in CHAMPIONS)
+DONE=("ready","warnings")
+
+def key(kind,slug):return kind+":"+slug
+
+def enabled():return os.environ.get("CHESSBUILDER_AUTO_HISTORY","1")!="0"
+
+def record(k,status,processed=0,rejected=0,error=None):
+    with connect() as c:
+        c.execute("""INSERT INTO historical_setup(collection,status,processed,rejected,error) VALUES(?,?,?,?,?)
+            ON CONFLICT(collection) DO UPDATE SET status=excluded.status,processed=excluded.processed,rejected=excluded.rejected,error=excluded.error""",
+            (k,status,processed,rejected,error))
+
+def provision(stop,collections=COLLECTIONS):
+    for kind,slug in collections:
+        if stop.is_set():break
+        k=key(kind,slug)
+        with connect() as c:
+            row=c.execute("SELECT status FROM historical_setup WHERE collection=?",(k,)).fetchone()
+        if row and row[0] in DONE:continue
+        try:
+            record(k,"running")
+            fn=fetch_champion if kind=="champions" else fetch_edition
+            r=fn(slug,stop)
+            count=r["added"]+r["duplicates"];rejected=len(r["errors"])
+            if r.get("interrupted") or stop.is_set():
+                record(k,"pending",count,rejected);break
+            if not count:record(k,"failed",count,rejected,"Nenhuma partida válida recebida")
+            else:record(k,"warnings" if rejected else "ready",count,rejected)
+        except Exception as exc:
+            record(k,"failed",error=str(getattr(exc,"detail",exc))[:400])
+            log.warning("Historical collection %s: %s",k,exc)
+        if stop.wait(.5):break
+
+class HistoricalSetup:
+    def __init__(self):
+        self.stop_event=threading.Event()
+        self.thread=None
+    def start(self):
+        if enabled():
+            self.thread=threading.Thread(target=provision,args=(self.stop_event,),name="historical-setup",daemon=True)
+            self.thread.start()
+    def stop(self):
+        self.stop_event.set()
+        if self.thread:self.thread.join(timeout=2)
+
+@router.get("/setup")
+def status():
+    with connect() as c:rows={r["collection"]:dict(r) for r in c.execute("SELECT * FROM historical_setup")}
+    return {"enabled":enabled(),"collections":[{"kind":kind,"slug":slug,**rows.get(key(kind,slug),{"status":"pending","processed":0,"rejected":0,"error":None})} for kind,slug in COLLECTIONS]}

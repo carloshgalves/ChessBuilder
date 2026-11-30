@@ -6,11 +6,15 @@ from chessbuilder.db import connect, migrate
 async def lifespan(app):
     migrate()
     from chessbuilder.engine import Worker
+    from chessbuilder.history_setup import HistoricalSetup
     worker=Worker()
+    historical=HistoricalSetup()
     worker.start()
+    historical.start()
     try:
         yield
     finally:
+        historical.stop()
         worker.stop()
 
 app = FastAPI(title="Chess Builder", lifespan=lifespan)
@@ -78,3 +82,6 @@ app.include_router(diagram_router)
 
 from chessbuilder.champions import router as champions_router
 app.include_router(champions_router)
+
+from chessbuilder.history_setup import router as history_setup_router
+app.include_router(history_setup_router)

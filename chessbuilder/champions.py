@@ -7,7 +7,7 @@ import zipfile
 import httpx
 from fastapi import APIRouter,HTTPException
 from chessbuilder.db import connect,migrate
-from chessbuilder.historical import Corpus,import_corpus
+from chessbuilder.historical import Corpus,ingest
 router=APIRouter(prefix="/api/champions")
 SOURCE="https://www.pgnmentor.com/players/"
 CHAMPIONS=(
@@ -56,6 +56,9 @@ def catalog():
         "corpus_id":rows.get("Champion:"+slug,{}).get("id"),"imported":rows.get("Champion:"+slug,{}).get("imported",0)} for i,(slug,name,reign) in enumerate(CHAMPIONS)]
 @router.post("/{slug}/download")
 def download(slug:str):
+    return fetch_champion(slug)
+
+def fetch_champion(slug,stop=None):
     if slug not in IDS:raise HTTPException(404,"Campeão fora do catálogo")
     url=SOURCE+slug+".zip"
     try:
@@ -63,11 +66,12 @@ def download(slug:str):
         with httpx.stream("GET",url,timeout=30,follow_redirects=False,headers={"User-Agent":"ChessBuilder/0.1"}) as r:
             r.raise_for_status()
             for chunk in r.iter_bytes():
+                if stop is not None and stop.is_set():return {"added":0,"duplicates":0,"errors":[],"interrupted":True}
                 size+=len(chunk)
                 if size>MAX_BYTES:raise ValueError("ZIP excede limite")
                 chunks.append(chunk)
         pgn=unpack(b"".join(chunks))
-        result=import_corpus(Corpus(edition="Champion:"+slug,provenance=url,pgn=pgn))
+        result=ingest(Corpus(edition="Champion:"+slug,provenance=url,pgn=pgn),stop)
         return {"slug":slug,**result}
     except (httpx.HTTPError,ValueError,zipfile.BadZipFile,RuntimeError,NotImplementedError) as exc:
         raise HTTPException(502,"Importação indisponível: "+str(exc)[:300]) from exc
