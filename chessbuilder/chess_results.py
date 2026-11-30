@@ -4,7 +4,7 @@ import re
 import time
 import unicodedata
 from datetime import datetime, timezone
-from urllib.parse import urlsplit, urlencode, parse_qs, urljoin
+from urllib.parse import urlsplit, urlencode, urljoin
 from html.parser import HTMLParser
 
 import httpx
@@ -22,7 +22,7 @@ def normalized(s):
     return " ".join("".join(c for c in unicodedata.normalize("NFKD", s.casefold()) if not unicodedata.combining(c)).replace(",", " ").split())
 
 def key(s):
-    return re.sub(r"[^a-z0-9]", "", normalized(s))
+    return re.sub(r"[^a-z0-9]", "", normalized(s).replace("+/-", " delta ").replace("±", " delta "))
 
 def number(s, positive=False):
     try:
@@ -34,9 +34,9 @@ def number(s, positive=False):
     except (ValueError, TypeError, OverflowError):
         return None
 
-def allowed(url):
+def allowed(url, fide=False):
     p = urlsplit(url)
-    if p.scheme != "https" or not re.fullmatch(r"(?:s[1-9]\d*\.)?chess-results\.com", p.hostname or "") or p.username or p.password or p.port not in (None, 443):
+    if p.scheme != "https" or not (p.hostname == "ratings.fide.com" if fide else re.fullmatch(r"(?:(?:s[1-9]\d*|www)\.)?chess-results\.com", p.hostname or "")) or p.username or p.password or p.port not in (None, 443):
         raise ValueError("Use uma URL HTTPS oficial do Chess-Results")
     return p
 
@@ -67,12 +67,12 @@ class Page(HTMLParser):
     def handle_starttag(self, tag, attrs):
         a = dict(attrs)
         if tag == "table":
-            self.stack.append((self.row, self.cell))
             self.tables.append([])
+            self.stack.append((self.row, self.cell, self.tables[-1]))
             self.row = self.cell = None
         elif tag == "tr" and self.stack:
             self.row = []
-            self.tables[-1].append(self.row)
+            self.stack[-1][2].append(self.row)
         elif tag in ("td", "th") and self.row is not None:
             self.cell = []
         elif tag in ("h1", "h2", "h3"):
@@ -96,7 +96,7 @@ class Page(HTMLParser):
             self.cell = None
         elif tag == "tr": self.row = None
         elif tag == "table" and self.stack:
-            self.row, self.cell = self.stack.pop()
+            self.row, self.cell, _ = self.stack.pop()
         elif tag in ("h1", "h2", "h3") and self.heading is not None:
             self.headings.append(" ".join("".join(self.heading).split()))
             self.heading = None
@@ -105,9 +105,9 @@ class Page(HTMLParser):
             self.anchor = None
         elif tag == "form": self.form = None
 
-def request(client, url, data=None):
+def request(client, url, data=None, fide=False):
     for _ in range(4):
-        allowed(url)
+        allowed(url, fide=fide)
         with client.stream("POST" if data is not None else "GET", url, data=data) as r:
             if r.status_code in (301,302,303,307,308):
                 url = urljoin(url, r.headers["location"])
@@ -148,14 +148,14 @@ def pick(d, *names):
 
 def roster(page):
     found = []
-    for row in rows(page, [("no","snr","sno"), ("name",)]):
-        snr = number(pick(row,"no","snr","sno"), True)
+    for row in rows(page, [("no","snr","sno","nr"), ("name",)]):
+        snr = number(pick(row,"no","snr","sno","nr"), True)
         name = pick(row,"name")
         if not isinstance(snr,int) or not name: continue
         fide = pick(row,"fideid")
         found.append({"snr":snr,"name":name,"fide_id":fide if fide.isdigit() and int(fide)>0 else None,
             "federation":pick(row,"fed","federation"),"club":pick(row,"clubcity","club"),
-            "rating_international":number(pick(row,"rtgi","rtg"),True),
+            "rating_international":number(pick(row,"rtgi"),True),"rating_published":number(pick(row,"rtg","rtgi","rtgn"),True),
             "rating_national":number(pick(row,"rtgn"),True),
             "rank":None,"points":None,"performance":None})
     if not found or len(found)>MAX_PLAYERS or len({p["snr"] for p in found})!=len(found):
@@ -180,20 +180,31 @@ def parse_detail(page, player):
         if not isinstance(rd,int): continue
         result = pick(row,"res","result")
         col = pick(row,"c","color").lower()
+        combined = re.fullmatch(r"([wb])\s*(.+)",result,re.I)
+        if combined: col,result=combined[1].lower(),combined[2].strip()
         rounds.append({"round":rd,"opponent":pick(row,"name"),"opponent_snr":number(pick(row,"snr","sno"),True),
             "rating":number(pick(row,"rtgi","rtg"),True),"color":{"w":"white","b":"black"}.get(col),
-            "result":result,"rating_change":number(pick(row,"we","deltartg","rtgchange")) if "we" not in row else None})
-    delta = number(pick(labels,"ratingdifference","ratingchange","kwe","kww e".replace(" ",""),"kw e".replace(" ","")))
-    initial = number(pick(labels,"ratinginternational","internationalrating","rating"),True) or player["rating_international"]
+            "result":result,"rating_change":number(pick(row,"rtgdelta","deltartg","rtgchange"))})
+    delta = number(pick(labels,"fidertgdelta","fideratingdelta","ratingdifference","ratingchange"))
+    initial = number(pick(labels,"ratinginternational","internationalrating"),True) or player["rating_international"]
+    if not labels.get("startingrank") or number(labels["startingrank"]) != player["snr"] or not labels.get("name") or normalized(labels["name"]) != normalized(player["name"]):
+        raise ValueError("Ficha individual não corresponde ao participante")
     played = [r for r in rounds if r["opponent_snr"] and r["color"] and r["result"] in ("1","0","½","0.5","1/2")]
     return {**player,"rating_international":initial,
         "rank":number(pick(labels,"rank","place"),True) or player["rank"],
         "points":number(pick(labels,"points","pts","totalpoints")) if pick(labels,"points","pts","totalpoints") else player["points"],
-        "performance":number(pick(labels,"ratingperformance","performance","rp"),True) or player["performance"],
+        "performance":number(pick(labels,"ratingperformance","performancerating","performance","rp"),True) or player["performance"],
         "rating_change":delta,"projected_rating":round(initial+delta,1) if initial is not None and delta is not None else None,
-        "official_current_rating":None,"rounds":rounds,
+        "official_ratings":None,"rounds":rounds,
         "wins":sum(r["result"]=="1" for r in played),"draws":sum(r["result"] in ("½","0.5","1/2") for r in played),
         "losses":sum(r["result"]=="0" for r in played)}
+
+def parse_fide_ratings(page):
+    for row in rows(page,[("period",),("stdrating",),("rpd",),("blz",)]):
+        period = pick(row,"period")
+        if re.fullmatch(r"\d{4}-(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)",period):
+            return {"period":period,"standard":number(row["stdrating"],True),"rapid":number(row["rpd"],True),"blitz":number(row["blz"],True)}
+    return None
 
 def schema(c):
     c.execute("CREATE TABLE IF NOT EXISTS cr_events(id INTEGER PRIMARY KEY, payload TEXT NOT NULL, selected INTEGER, fetched TEXT NOT NULL)")
@@ -239,6 +250,9 @@ def import_event(body:ImportEvent):
         c.execute("INSERT INTO cr_events VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload,selected=CASE WHEN excluded.selected IS NOT NULL THEN excluded.selected ELSE cr_events.selected END,fetched=excluded.fetched",
             (tid,json.dumps(event,ensure_ascii=False),matches[0] if len(matches)==1 else None,datetime.now(timezone.utc).isoformat()))
         c.execute("DELETE FROM cr_players WHERE event_id=?",(tid,))
+        saved=get_event(c,tid)
+        if saved["selected"] is not None and not any(p["snr"]==saved["selected"] for p in players):
+            c.execute("UPDATE cr_events SET selected=NULL WHERE id=?",(tid,))
         return get_event(c,tid)
 
 class Selection(BaseModel):
@@ -264,6 +278,12 @@ def player_detail(tid:int,snr:int,refresh:bool=False):
         with client() as h:
             page=get_page(h,event_url(tid,art=9,snr=snr))
         detail=parse_detail(page,player)
+        if player["fide_id"]:
+            try:
+                with client() as h:
+                    profile,_=request(h,"https://ratings.fide.com/profile/"+player["fide_id"],fide=True)
+                detail["official_ratings"]=parse_fide_ratings(profile)
+            except (httpx.HTTPError,ValueError): pass
         if not detail["rounds"]: detail["warning"]="Ficha de rodadas não disponível ou formato não reconhecido."
     except (httpx.HTTPError,ValueError):
         raise HTTPException(502,"Ficha individual indisponível no Chess-Results; tente novamente.")
@@ -284,7 +304,9 @@ def history(tid:int,snr:int):
             for p in event["players"]:
                 # Never automatically merge namesakes without an ID.
                 if (player["fide_id"] and p["fide_id"]==player["fide_id"]) or (event["id"]==tid and p["snr"]==snr):
-                    matches.append({"event_id":event["id"],"title":event["title"],"url":event["url"],**p})
+                    saved=c.execute("SELECT payload FROM cr_players WHERE event_id=? AND snr=?",(event["id"],p["snr"])).fetchone()
+                    stats=json.loads(saved[0]) if saved else p
+                    matches.append({"event_id":event["id"],"title":event["title"],"url":event["url"],**{k:stats.get(k) for k in (*p.keys(),"rating_change","projected_rating")}})
         return {"events":matches,"search_url":BASE+"/SpielerSuche.aspx?lan=10",
             "fide_url":f"https://ratings.fide.com/profile/{player['fide_id']}" if player["fide_id"] else None,
             "scope":"Eventos importados localmente; sem FIDE ID não há associação automática entre torneios."}
