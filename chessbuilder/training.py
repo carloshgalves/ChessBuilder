@@ -181,6 +181,14 @@ def state(a,t,reveal=False,conn=None):
     b=reconstruct(t["initial_fen"],json.loads(t["history"]))
     for u in answers:b.push_uci(u)
     data={"id":a["id"],"item":public_item(t),"fen":b.fen(),"answers":answers,"status":a["status"],"hints":a["hints"],"legal_moves":[m.uci() for m in b.legal_moves] if a["status"]=="active" else [],"correct":a["correct"],"elapsed_ms":a["elapsed_ms"]}
+    if t["game_id"] and t["source"] in ("personal","historical"):
+        def origin(c):
+            g=c.execute("SELECT white,black,played_at FROM games WHERE id=?",(t["game_id"],)).fetchone()
+            if not g:return None
+            return {**dict(g),"move_number":(t["ply"]+1)//2 if t["ply"] else None}
+        if conn is not None:data["origin"]=origin(conn)
+        else:
+            with connect() as oc:data["origin"]=origin(oc)
     if t["source"]=="endgame":
         ev=json.loads(t["evidence"])
         data["objective"]=ev["goal"];data["theory"]=ev["theory"]
@@ -356,7 +364,7 @@ def generate_masters(body:MasterGenerate):
     added=0;scanned=0;eligible=0
     with connect() as c:
         c.execute("BEGIN IMMEDIATE")
-        scope=" FROM games g WHERE g.source='historical' AND EXISTS(SELECT 1 FROM jobs j WHERE j.game_id=g.id AND "+saved_sql()+">0)"
+        scope=" FROM games g WHERE g.source='historical' AND EXISTS(SELECT 1 FROM historical_entries e JOIN historical_corpora h ON h.id=e.corpus_id WHERE e.game_id=g.id AND (h.edition LIKE 'Champion:%' OR h.edition LIKE 'WorldChamp%' OR h.edition LIKE 'FideChamp%' OR h.edition LIKE 'PCAChamp%')) AND EXISTS(SELECT 1 FROM jobs j WHERE j.game_id=g.id AND "+saved_sql()+">0)"
         total=c.execute("SELECT COUNT(*)"+scope).fetchone()[0]
         for g in c.execute("SELECT g.*"+scope+" ORDER BY g.id LIMIT ? OFFSET ?",(body.limit,body.offset)).fetchall():
             scanned+=1;job=select_job(c,g["id"]);analyses=get_analyses(c,job)
@@ -376,12 +384,15 @@ def generate_masters(body:MasterGenerate):
     return {"added":added,"eligible":eligible,"games_scanned":scanned,"games_with_analysis":total,"next_offset":body.offset+scanned if body.offset+scanned<total else None}
 
 @router.get("/session-items")
-def session_items(source:str="",exclude:int|None=None,limit:int=Query(100,ge=1,le=200)):
+def session_items(source:str="",theme:str="",start:str="",end:str="",exclude:int|None=None,limit:int=Query(100,ge=1,le=200)):
     with connect() as c:
         args=[];clause="t.active=1"
         if source:clause+=" AND t.source=?";args.append(source)
+        if theme:clause+=" AND EXISTS(SELECT 1 FROM json_each(t.themes) WHERE value=?)";args.append(theme)
+        if start:clause+=" AND substr(COALESCE(g.played_at,t.created_at),1,10)>=?";args.append(start)
+        if end:clause+=" AND substr(COALESCE(g.played_at,t.created_at),1,10)<=?";args.append(end)
         if exclude:clause+=" AND t.id<>?";args.append(exclude)
-        rows=c.execute("SELECT t.* FROM training_items t WHERE "+clause+" ORDER BY EXISTS(SELECT 1 FROM training_attempts a WHERE a.item_id=t.id AND a.status IN ('passed','failed')), t.id DESC LIMIT ?",(*args,limit))
+        rows=c.execute("SELECT t.* FROM training_items t LEFT JOIN games g ON g.id=t.game_id WHERE "+clause+" ORDER BY EXISTS(SELECT 1 FROM training_attempts a WHERE a.item_id=t.id AND a.status IN ('passed','failed')), t.id DESC LIMIT ?",(*args,limit))
         return [public_item(r) for r in rows]
 
 @router.get("/performance")
