@@ -55,7 +55,7 @@ def events(corpus_id:int=Query(ge=1),player:str="",event:str|None=None,year:str|
     if event is not None:clauses.append(name+"=?");args.append(event)
     if year is not None:clauses.append(yr+"=?");args.append(year)
     condition,extra=category_clause(category);clauses.append(condition);args.extend(extra)
-    base=" FROM historical_entries e JOIN games g ON g.id=e.game_id JOIN historical_display d ON d.game_id=e.game_id AND d.corpus_id=e.corpus_id WHERE "+" AND ".join(clauses)
+    base=" FROM historical_entries e JOIN games g ON g.id=e.game_id JOIN historical_display_v2 d ON d.game_id=e.game_id AND d.corpus_id=e.corpus_id WHERE "+" AND ".join(clauses)
     with connect() as c:
         ensure_metadata(c,corpus_id)
         if event is None:
@@ -68,6 +68,6 @@ def events(corpus_id:int=Query(ge=1),player:str="",event:str|None=None,year:str|
 def categories(corpus_id:int=Query(ge=1)):
     with connect() as c:
         ensure_metadata(c,corpus_id)
-        counts={r[0]:r[1] for r in c.execute("SELECT category,COUNT(*) FROM historical_display WHERE corpus_id=? GROUP BY category",(corpus_id,))}
-        counts["matches"]=c.execute("SELECT COUNT(*) FROM historical_display WHERE corpus_id=? AND is_match=1",(corpus_id,)).fetchone()[0]
+        counts={r[0]:r[1] for r in c.execute("SELECT category,COUNT(*) FROM historical_display_v2 WHERE corpus_id=? GROUP BY category",(corpus_id,))}
+        counts["matches"]=c.execute("SELECT COUNT(*) FROM (SELECT event,year FROM historical_display_v2 WHERE corpus_id=? AND is_match=1 GROUP BY event,year)",(corpus_id,)).fetchone()[0]
         return counts
