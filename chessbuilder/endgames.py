@@ -128,6 +128,24 @@ def prepare(body:Start):
         row=c.execute("SELECT id FROM training_items WHERE item_key=?",(key,)).fetchone()
     return {"item_id":row[0],"objective":goal,"evaluation":v,"fen":b.fen()}
 
+def move_feedback(v, san, uci, ply):
+    # exact_value() is from the NEXT side to move; report from the mover.
+    effective = v["effective"] if v else None
+    return {"san":san,"uci":uci,"ply":ply,"outcome":None if effective is None else {-1:"win",0:"draw",1:"loss"}[effective],
+            "source":v["source"] if v else None,"wdl":-v["wdl"] if v else None,"dtz":v["dtz"] if v else None}
+
+def store_feedback(c,aid,feedback):
+    c.execute("""CREATE TABLE IF NOT EXISTS endgame_move_feedback(
+        attempt_id INTEGER NOT NULL REFERENCES training_attempts(id) ON DELETE CASCADE,
+        ply INTEGER NOT NULL, payload TEXT NOT NULL, PRIMARY KEY(attempt_id,ply))""")
+    c.execute("INSERT INTO endgame_move_feedback VALUES(?,?,?)",(aid,feedback["ply"],json.dumps(feedback)))
+
+def latest_feedback(c,aid):
+    if not c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='endgame_move_feedback'").fetchone():
+        return None
+    row=c.execute("SELECT payload FROM endgame_move_feedback WHERE attempt_id=? ORDER BY ply DESC LIMIT 1",(aid,)).fetchone()
+    return json.loads(row[0]) if row else None
+
 def play_answer(aid,body):
     # Read and perform potentially slow searches outside the database write lock.
     with connect() as c:
@@ -141,8 +159,9 @@ def play_answer(aid,body):
     if m not in b.legal_moves:raise HTTPException(422,"Lance ilegal")
     if not LOCK.acquire(blocking=False):raise HTTPException(409,"Outra análise em andamento")
     try:
-        b.push(m);answers.append(m.uci())
+        san=b.san(m);b.push(m);answers.append(m.uci())
         v=exact_value(b,ev["remote"])
+        feedback=move_feedback(v,san,m.uci(),len(answers))
         if not b.outcome(claim_draw=True):
             reply=opponent_move(b,ev["remote"]);b.push(reply);answers.append(reply.uci())
         outcome=b.outcome(claim_draw=True)
@@ -155,7 +174,8 @@ def play_answer(aid,body):
             passed=win or (draw and ev["goal"]!="win")
             finish(c,current,"passed" if passed else "failed",answers)
         else:c.execute("UPDATE training_attempts SET answers=? WHERE id=?",(json.dumps(answers),aid))
-        current,t=load_attempt(c,aid);result=state(current,t)
+        store_feedback(c,aid,feedback)
+        current,t=load_attempt(c,aid);result=state(current,t,conn=c)
     result["tablebase_after_move"]=v
     if outcome:result["result"]=outcome.result()
     return result
