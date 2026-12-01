@@ -130,11 +130,19 @@ def ocr_page(mid:int,page:int,refresh:bool=False):
         c.execute("INSERT INTO book_ocr_pages VALUES(?,?,?) ON CONFLICT(material_id,page) DO UPDATE SET text=excluded.text",(mid,page,text))
     return {"page":page,"ocr_text":text,"cached":False}
 
+def ordered_candidates(c,mid,reviewed=False):
+    condition=" AND b.status IN ('position','approved')" if reviewed else ""
+    if c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='book_diagram_regions'").fetchone():
+        return c.execute("""SELECT b.* FROM book_candidates b LEFT JOIN book_diagram_regions r ON r.candidate_id=b.id
+          WHERE b.material_id=?"""+condition+""" ORDER BY b.page IS NULL,b.page,
+          round(json_extract(r.region,'$.y')/.045),json_extract(r.region,'$.x'),b.id""",(mid,)).fetchall()
+    return c.execute("SELECT b.* FROM book_candidates b WHERE b.material_id=?"+condition+" ORDER BY b.page IS NULL,b.page,b.id",(mid,)).fetchall()
+
 @router.get("/{mid}/candidates")
 def candidates(mid:int):
     with connect() as c:
         material(c,mid)
-        return [{**dict(r),"author_lines":json.loads(r["author_lines"]),"engine_lines":json.loads(r["engine_lines"])} for r in c.execute("SELECT * FROM book_candidates WHERE material_id=? ORDER BY page IS NULL,page,id",(mid,))]
+        return [{**dict(r),"author_lines":json.loads(r["author_lines"]),"engine_lines":json.loads(r["engine_lines"])} for r in ordered_candidates(c,mid)]
 class Draft(BaseModel):
     label:str=Field(min_length=1,max_length=120)
     page:int|None=Field(default=None,ge=1)
@@ -254,7 +262,7 @@ def generate_reviewed(mid:int):
     """Generate engine-backed exercises in reading order, only after explicit position validation."""
     with connect() as c:
         material(c,mid)
-        rows=[dict(x) for x in c.execute("SELECT * FROM book_candidates WHERE material_id=? AND status IN ('position','approved') ORDER BY page IS NULL,page,id",(mid,))]
+        rows=[dict(x) for x in ordered_candidates(c,mid,reviewed=True)]
     ids=[];errors=[]
     for row in rows:
         if row["status"]=="approved" and row["item_id"]:
