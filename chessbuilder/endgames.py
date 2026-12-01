@@ -28,6 +28,14 @@ CATALOG=[
  ("philidor","Estrutura de Philidor","4k3/8/7r/4K3/4P3/8/8/R7 b - - 0 1","draw",4,"A torre defensora controla a sexta fileira; depois, considere xeques por trás."),
  ("bishops","Bispos de cores opostas","4k3/8/2b5/4P3/3B4/4K3/8/8 b - - 0 1","draw",3,"Bloqueie o avanço do peão e evite entregar casas de entrada."),
  ("knight","Cavalo e peão","7k/8/4K3/4P3/8/3N4/8/8 w - - 0 1","win",3,"Coordene rei e cavalo para apoiar a promoção."),
+ ("two-rooks","Mate com duas torres","4k3/8/8/8/8/8/R6R/4K3 w - - 0 1","win",1,"Use as torres para reduzir as fileiras livres alternadamente."),
+ ("two-rooks-2","Mate com duas torres — rei no centro","8/8/8/4k3/8/8/R6R/2K5 w - - 0 1","win",1,"Restrinja o rei e proteja as torres de ataques."),
+ ("two-bishops","Mate com dois bispos","7k/8/8/8/8/4K3/2BB4/8 w - - 0 1","win",3,"Coordene bispos e rei para reduzir o espaço."),
+ ("bishop-knight","Mate com bispo e cavalo","7k/8/8/8/8/4K3/2BN4/8 w - - 0 1","win",5,"Conduza o rei ao canto da cor do bispo."),
+ ("queen-rook","Dama contra torre","7k/8/8/8/8/4K3/3Q4/r7 w - - 0 1","win",4,"Separe a torre do rei defensor e procure garfos."),
+ ("pawn-promotion","Rei e peão — promoção","8/4k3/8/3KP3/8/8/8/8 w - - 0 1","win",2,"Conquiste casas-chave e use a oposição."),
+ ("rook-pawn-defense","Torre e peão contra torre — defesa","4k3/8/8/4P3/4K3/7r/8/R7 b - - 0 1","draw",4,"Use a atividade da torre e impeça o avanço do rei."),
+ ("queen-pawn","Dama contra peão avançado","8/8/8/4K3/8/8/2p2Q2/1k6 w - - 0 1","win",3,"Controle a promoção antes de aproximar o rei."),
  ("mixed","Torre contra peão","8/4k3/8/8/4p3/8/4K3/R7 w - - 0 1","win",3,"Avalie se a torre pode conter o peão sem abandonar o rei."),
 ]
 def catalog_board(entry,variant):
@@ -104,9 +112,16 @@ def opponent_move(board,remote=False):
         except (httpx.HTTPError,ValueError,KeyError,TypeError):pass
     return engine_move(board)
 
+def category(key):
+    if key in ("queen","rook","two-rooks","two-rooks-2","two-bishops","bishop-knight"):return "mates"
+    if key in ("square","opposition","zugzwang","pawn-promotion"):return "pawns"
+    if key in ("bishops","knight"):return "minor"
+    if key in ("lucena","philidor","mixed","rook-pawn-defense"):return "rooks"
+    return "queens"
+
 @router.get("/catalog")
-def catalog():
-    return [{"key":e[0],"title":e[1],"fen":e[2],"goal":e[3],"difficulty":e[4],"theory":e[5],"variants":[catalog_board(e,i).fen() for i in range(4)],"provenance":"Original illustrative position; objective checked by tablebase when available."} for e in CATALOG]
+def catalog()
+    return [{"category":category(e[0]),"topic":"two-rooks" if e[0]=="two-rooks-2" else e[0],"key":e[0],"title":e[1],"fen":e[2],"goal":e[3],"difficulty":e[4],"theory":e[5],"variants":[catalog_board(e,i).fen() for i in range(4)],"provenance":"Original illustrative position; objective checked by tablebase when available."} for e in CATALOG]
 
 class Start(BaseModel):
     key:str
@@ -162,6 +177,15 @@ def play_answer(aid,body):
         san=b.san(m);b.push(m);answers.append(m.uci())
         v=exact_value(b,ev["remote"])
         feedback=move_feedback(v,san,m.uci(),len(answers))
+        bad=bool(body.retry and ((ev["goal"]=="win" and feedback["outcome"] in ("draw","loss")) or (ev["goal"]=="draw" and feedback["outcome"]=="loss")))
+        if bad:
+            from chessbuilder.training import mistake_schema
+            with connect() as c:
+                c.execute("BEGIN IMMEDIATE");current,t=load_attempt(c,aid)
+                if current["status"]!="active" or current["answers"]!=a["answers"]:raise HTTPException(409,"Posição mudou")
+                mistake_schema(c)
+                c.execute("INSERT INTO training_mistakes(attempt_id,ply,uci,san) VALUES(?,?,?,?)",(aid,len(answers)-1,m.uci(),san))
+                return {**state(current,t,conn=c),"feedback":"wrong","wrong_move":m.uci(),"move_feedback":feedback}
         if not b.outcome(claim_draw=True):
             reply=opponent_move(b,ev["remote"]);b.push(reply);answers.append(reply.uci())
         outcome=b.outcome(claim_draw=True)
@@ -173,10 +197,12 @@ def play_answer(aid,body):
             win=outcome.winner==user;draw=outcome.winner is None
             passed=win or (draw and ev["goal"]!="win")
             finish(c,current,"passed" if passed else "failed",answers)
+            if passed and c.execute("SELECT 1 FROM training_mistakes WHERE attempt_id=?",(aid,)).fetchone():c.execute("UPDATE training_attempts SET correct=0 WHERE id=?",(aid,))
         else:c.execute("UPDATE training_attempts SET answers=? WHERE id=?",(json.dumps(answers),aid))
         store_feedback(c,aid,feedback)
         current,t=load_attempt(c,aid);result=state(current,t,conn=c)
     result["tablebase_after_move"]=v
+    result["feedback"]="correct" if feedback["outcome"]=="win" or (ev["goal"]=="draw" and feedback["outcome"]=="draw") else None
     if outcome:result["result"]=outcome.result()
     return result
 
@@ -192,7 +218,7 @@ def endgame_hint(aid):
         c.execute("BEGIN IMMEDIATE");current,_=load_attempt(c,aid)
         if current["status"]!="active" or current["answers"]!=a["answers"]:raise HTTPException(409,"Posição mudou")
         n=current["hints"]+1;c.execute("UPDATE training_attempts SET hints=? WHERE id=?",(n,aid))
-    return {"hint":"Considere "+b.san(m) if n>1 else "Considere a peça em "+chess.square_name(m.from_square),"hints":n}
+    return {"hint":"Considere "+b.san(m) if n>1 else "Considere a peça em "+chess.square_name(m.from_square),"hints":n,"from":chess.square_name(m.from_square),"to":chess.square_name(m.to_square) if n>1 else None}
 
 class Recognition(Start):
     guess:int=Field(ge=-1,le=1)
