@@ -23,7 +23,7 @@ def dependencies():
     return pdfium,Image,np
 
 class Region(BaseModel):
-    page:int=Field(ge=1,le=500)
+    page:int=Field(ge=1,le=1500)
     x:float=Field(ge=0,lt=1)
     y:float=Field(ge=0,lt=1)
     width:float=Field(gt=.02,le=1)
@@ -155,9 +155,60 @@ def calibrate(mid:int,body:Calibrate):
 def recognize(mid:int,body:Recognize):
     with connect() as c:
         r=candidate(c,body.candidate_id)
-        if r["material_id"]!=mid or r["status"]!="draft":raise HTTPException(409,"Selecione um rascunho do material")
+        if r["material_id"]!=mid or r["status"] not in ("draft","position"):raise HTTPException(409,"Selecione um rascunho do material")
         if r["page"]!=body.region.page:raise HTTPException(422,"Página do candidato não coincide")
     payload=load_calibration(mid,body.calibration)
     result=classify(extract_cells(render(mid,body.region.page),body.region),payload["templates"],body.region.orientation,body.turn)
     # No database changes here. The existing editor requires manual approval.
     return {**result,"provenance":{"material_id":mid,"candidate_id":body.candidate_id,"region":body.region.model_dump(),"calibration":body.calibration,"version":VERSION}}
+
+def suggest_regions(image):
+    """Find axis-aligned, alternating chessboard-like square regions. Proposals only."""
+    _,_,np=dependencies()
+    try:import cv2
+    except ImportError as exc:raise HTTPException(503,"Instale opencv-python-headless para localizar diagramas automaticamente") from exc
+    arr=np.asarray(image,dtype=np.uint8);h,w=arr.shape
+    # Closing joins borders and nearby squares; use multiple scales for different layouts.
+    proposals=[]
+    for block in (3,7,13):
+        edges=cv2.Canny(arr,35,100)
+        joined=cv2.morphologyEx(edges,cv2.MORPH_CLOSE,np.ones((block,block),np.uint8))
+        contours,_=cv2.findContours(joined,cv2.RETR_LIST,cv2.CHAIN_APPROX_SIMPLE)
+        for contour in contours:
+            x,y,cw,ch=cv2.boundingRect(contour)
+            if min(cw,ch)<160 or not .91<=cw/ch<=1.10 or cw>w*.99 or ch>h*.99:continue
+            # Sample backgrounds near corners of each cell, away from most printed pieces.
+            tile=arr[y:y+ch,x:x+cw];means=[]
+            for r in range(8):
+                for col in range(8):
+                    cell=tile[round(r*ch/8):round((r+1)*ch/8),round(col*cw/8):round((col+1)*cw/8)]
+                    a,b=cell.shape;dy=max(1,a//5);dx=max(1,b//5)
+                    means.append(float(np.median(np.concatenate([cell[1:dy+1,1:dx+1].ravel(),cell[-dy-1:-1,-dx-1:-1].ravel()]))))
+            means=np.array(means).reshape(8,8)
+            parity=np.indices((8,8)).sum(axis=0)%2==0
+            delta=abs(float(np.mean(means[parity])-np.mean(means[~parity])))
+            noise=float(np.std(means[parity])+np.std(means[~parity]))/2
+            if delta<12 or delta/(noise+5)<.8:continue
+            proposals.append((delta/(noise+5),x,y,cw,ch))
+    result=[]
+    for score,x,y,cw,ch in sorted(proposals,reverse=True):
+        if any(abs(x/w-q["x"])<.025 and abs(y/h-q["y"])<.025 and abs(cw/w-q["width"])<.04 for q in result):continue
+        result.append({"x":x/w,"y":y/h,"width":cw/w,"height":ch/h,"score":round(score,2)})
+        if len(result)>=20:break
+    return result
+
+@router.get("/{mid}/suggest/{page}")
+def suggest(mid:int,page:int):
+    return {"page":page,"regions":suggest_regions(render(mid,page)),"warning":"Regiões candidatas; confirme o quadrado interno e a orientação. Não são diagramas aprovados."}
+
+@router.get("/{mid}/calibrations")
+def calibrations(mid:int):
+    with connect() as c:material(c,mid)
+    items=[]
+    for path in folder().glob(f"diagram-{mid}-*.json"):
+        sha=path.stem.rsplit("-",1)[-1]
+        if len(sha)!=64:continue
+        try:payload=load_calibration(mid,sha)
+        except (HTTPException,ValueError,OSError):continue
+        items.append({"calibration":sha,"samples":len(payload["samples"]),"classes":len({t["piece"] for t in payload["templates"]})})
+    return sorted(items,key=lambda x:(-x["samples"],x["calibration"]))[:50]
