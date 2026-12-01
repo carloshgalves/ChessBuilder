@@ -15,8 +15,8 @@ def test_legacy_historical_opening_excluded_from_reviews(local):
         training.insert_item(c,"historical",None,None,None,b,"historical_tactics",["fork"],[["g1f3"]],{"previous_error":"e7e5"},None,"good")
     assert [r["id"] for r in repetition.due(limit=50)]==[2]
     assert [r["id"] for r in training.session_items(limit=50)]==[2]
-    retired=training.start_attempt(1)
-    assert retired["feedback"]=="invalid" and retired["correct"] is None
+    # Explicit historical study remains available, but automatic queues exclude it.
+    assert training.start_attempt(1)["status"]=="active"
 
 def test_stale_personal_puzzle_is_quarantined_not_graded(local,monkeypatch):
     with connect() as c:
