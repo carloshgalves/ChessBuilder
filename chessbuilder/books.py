@@ -4,6 +4,8 @@ import hashlib
 import io
 import json
 import re
+import shutil
+import subprocess
 from pathlib import Path
 import chess
 import chess.engine
@@ -35,20 +37,22 @@ class Import(BaseModel):
     title:str=Field(min_length=1,max_length=200)
     provenance:str=Field(min_length=1,max_length=500)
     format:str=Field(pattern="^(pdf|pgn|fen)$")
-    content:str=Field(min_length=1,max_length=40_000_000)
+    content:str=Field(min_length=1,max_length=80_000_000)
 
 @router.post("/import")
 def import_material(body:Import):
-    pages=[];candidates=[]
+    pages=[];candidates=[];warnings=[]
     if body.format=="pdf":
         try:
             from pypdf import PdfReader
             raw=base64.b64decode(body.content,validate=True)
-            if len(raw)>25_000_000:raise ValueError("PDF excede 25 MB")
+            if len(raw)>60_000_000:raise ValueError("PDF excede 60 MB")
             reader=PdfReader(io.BytesIO(raw))
-            if reader.is_encrypted or len(reader.pages)>500:raise ValueError("PDF criptografado ou acima de 500 páginas")
+            if reader.is_encrypted or len(reader.pages)>1500:raise ValueError("PDF criptografado ou acima de 1500 páginas")
             for i,page in enumerate(reader.pages,1):
-                text=page.extract_text() or "";text=text[:50000];pages.append((i,text))
+                try:text=page.extract_text() or ""
+                except Exception: text="";warnings.append(i)
+                text=text[:50000];pages.append((i,text))
                 for n,m in enumerate(FEN_RE.finditer(text),1):candidates.append((f"p{i}-fen{n}",i,m.group(0),[]))
             # PDF pages are retained for visual transcription and review.
             if not candidates:candidates.append(("revisar-diagramas",1,None,[]))
@@ -57,7 +61,11 @@ def import_material(body:Import):
         raw=body.content.encode("utf-8")
         if body.format=="fen":
             for i,line in enumerate(body.content.splitlines(),1):
-                if line.strip():candidates.append((str(i),None,line.strip(),[]))
+                if line.strip():
+                    try:b=chess.Board(line.strip())
+                    except ValueError:raise HTTPException(422,f"FEN inválida na linha {i}")
+                    if not b.is_valid():raise HTTPException(422,f"Posição inválida na linha {i}")
+                    candidates.append((str(i),None,b.fen(),[]))
         else:
             for i,(g,_) in enumerate(parse(body.content),1):
                 if g.errors:continue
@@ -79,7 +87,7 @@ def import_material(body:Import):
         mid=c.execute("SELECT id FROM book_materials WHERE digest=?",(sha,)).fetchone()[0]
         for page,text in pages:c.execute("INSERT OR IGNORE INTO book_pages VALUES(?,?,?)",(mid,page,text))
         for label,page,fen,lines in candidates:c.execute("INSERT OR IGNORE INTO book_candidates(material_id,label,page,fen,author_lines) VALUES(?,?,?,?,?)",(mid,label,page,fen,json.dumps(lines)))
-    return {"id":mid,"candidates":len(candidates),"pages":len(pages)}
+    return {"id":mid,"candidates":len(candidates),"pages":len(pages),"pages_without_text":sum(not text.strip() for _,text in pages),"extraction_warnings":warnings}
 
 @router.get("")
 def listing():
@@ -95,7 +103,33 @@ def page_text(mid:int,page:int):
     with connect() as c:
         r=c.execute("SELECT text FROM book_pages WHERE material_id=? AND page=?",(mid,page)).fetchone()
         if not r:raise HTTPException(404,"Página inexistente")
-        return {"page":page,"text":r[0]}
+        c.execute("CREATE TABLE IF NOT EXISTS book_ocr_pages(material_id INTEGER NOT NULL REFERENCES book_materials(id),page INTEGER NOT NULL,text TEXT NOT NULL,PRIMARY KEY(material_id,page))")
+        ocr=c.execute("SELECT text FROM book_ocr_pages WHERE material_id=? AND page=?",(mid,page)).fetchone()
+        return {"page":page,"text":r[0],"ocr_text":ocr[0] if ocr else None,"needs_ocr":not bool(r[0].strip())}
+
+@router.post("/{mid}/pages/{page}/ocr")
+def ocr_page(mid:int,page:int,refresh:bool=False):
+    with connect() as c:
+        m=material(c,mid)
+        if m["format"]!="pdf" or not 1<=page<=m["pages"]:raise HTTPException(422,"Página PDF inválida")
+        c.execute("CREATE TABLE IF NOT EXISTS book_ocr_pages(material_id INTEGER NOT NULL REFERENCES book_materials(id),page INTEGER NOT NULL,text TEXT NOT NULL,PRIMARY KEY(material_id,page))")
+        prior=c.execute("SELECT text FROM book_ocr_pages WHERE material_id=? AND page=?",(mid,page)).fetchone()
+        if prior and not refresh:return {"page":page,"ocr_text":prior[0],"cached":True}
+    exe=shutil.which("tesseract")
+    if not exe:raise HTTPException(503,"Instale Tesseract OCR localmente: sudo apt install tesseract-ocr tesseract-ocr-por")
+    from chessbuilder.diagrams import render
+    out=io.BytesIO();render(mid,page).save(out,format="PNG")
+    try:
+        langs=subprocess.run([exe,"--list-langs"],capture_output=True,text=True,timeout=10,check=True).stdout.splitlines()
+        selected="+".join(x for x in ("eng","por","spa","fra","deu") if x in langs)
+        args=[exe,"stdin","stdout","--psm","3"]+(["-l",selected] if selected else [])
+        result=subprocess.run(args,input=out.getvalue(),capture_output=True,timeout=90,check=True)
+    except (subprocess.SubprocessError,OSError) as exc:raise HTTPException(502,"OCR falhou ou excedeu o tempo limite") from exc
+    text=result.stdout.decode("utf-8",errors="replace")[:100000]
+    with connect() as c:
+        c.execute("INSERT INTO book_ocr_pages VALUES(?,?,?) ON CONFLICT(material_id,page) DO UPDATE SET text=excluded.text",(mid,page,text))
+    return {"page":page,"ocr_text":text,"cached":False}
+
 @router.get("/{mid}/candidates")
 def candidates(mid:int):
     with connect() as c:
