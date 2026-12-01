@@ -134,7 +134,7 @@ def ocr_page(mid:int,page:int,refresh:bool=False):
 def candidates(mid:int):
     with connect() as c:
         material(c,mid)
-        return [{**dict(r),"author_lines":json.loads(r["author_lines"]),"engine_lines":json.loads(r["engine_lines"])} for r in c.execute("SELECT * FROM book_candidates WHERE material_id=? ORDER BY id",(mid,))]
+        return [{**dict(r),"author_lines":json.loads(r["author_lines"]),"engine_lines":json.loads(r["engine_lines"])} for r in c.execute("SELECT * FROM book_candidates WHERE material_id=? ORDER BY page IS NULL,page,id",(mid,))]
 class Draft(BaseModel):
     label:str=Field(min_length=1,max_length=120)
     page:int|None=Field(default=None,ge=1)
@@ -248,3 +248,19 @@ def export_pgn(cid:int):
             node=g
             for u in pv:node=node.add_variation(chess.Move.from_uci(u))
         return str(g)+"\n"
+
+@router.post("/{mid}/generate-reviewed")
+def generate_reviewed(mid:int):
+    """Generate engine-backed exercises in reading order, only after explicit position validation."""
+    with connect() as c:
+        material(c,mid)
+        rows=[dict(x) for x in c.execute("SELECT * FROM book_candidates WHERE material_id=? AND status IN ('position','approved') ORDER BY page IS NULL,page,id",(mid,))]
+    ids=[];errors=[]
+    for row in rows:
+        if row["status"]=="approved" and row["item_id"]:
+            ids.append(row["item_id"]);continue
+        try:
+            result=review(row["id"],Review(fen=row["fen"],mode="engine",approved=True,note=row["note"]))
+            if result["item_id"]:ids.append(result["item_id"])
+        except HTTPException as exc:errors.append({"id":row["id"],"message":str(exc.detail)})
+    return {"item_ids":ids,"errors":errors}
