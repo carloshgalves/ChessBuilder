@@ -256,12 +256,12 @@ def start_session_item(sid:int,item_id:int):
         t=c.execute("SELECT * FROM training_items WHERE id=?",(item_id,)).fetchone()
         if r["attempt_id"]:
             a=c.execute("SELECT * FROM training_attempts WHERE id=?",(r["attempt_id"],)).fetchone()
-            return state(a,t)
+            return state(a,t,conn=c)
         if r["completed_at"] or not t["active"]:raise HTTPException(409,"Exercício indisponível")
         aid=c.execute("INSERT INTO training_attempts(item_id,started_at) VALUES(?,?)",(item_id,now())).lastrowid
         c.execute("UPDATE coach_session_items SET attempt_id=? WHERE session_id=? AND item_id=?",(aid,sid,item_id))
         a=c.execute("SELECT * FROM training_attempts WHERE id=?",(aid,)).fetchone()
-        return state(a,t)
+        return state(a,t,conn=c)
 
 @router.post("/sessions/{sid}/complete")
 def complete_session(sid:int):
