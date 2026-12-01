@@ -250,7 +250,7 @@ def start_attempt(item_id:int):
         if not a:
             aid=c.execute("INSERT INTO training_attempts(item_id,started_at) VALUES(?,?)",(item_id,now())).lastrowid
             a=c.execute("SELECT * FROM training_attempts WHERE id=?",(aid,)).fetchone()
-        if not c.execute("SELECT 1 FROM training_items t WHERE t.id=? AND "+eligible_sql(),(item_id,)).fetchone():return neutral_attempt(c,a,t,"Posição fora dos critérios atuais; avance sem penalização.")
+        if c.execute("SELECT 1 FROM training_quarantine WHERE item_id=?",(item_id,)).fetchone():return neutral_attempt(c,a,t,"Posição fora dos critérios atuais; avance sem penalização.")
         return state(a,t,conn=c)
 
 
