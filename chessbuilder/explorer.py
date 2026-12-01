@@ -1,5 +1,4 @@
 """Position explorer and historical event navigation over the local corpus."""
-import re
 import chess
 from fastapi import APIRouter,HTTPException,Query
 from chessbuilder.db import connect
@@ -12,10 +11,6 @@ def board_key(fen):
     if not b.is_valid():raise HTTPException(422,"Posição inválida")
     return b," ".join(b.fen(en_passant="legal").split()[:4])
 
-def position_clause(fen):
-    _,k=board_key(fen)
-    return "(g.initial_fen LIKE ? OR EXISTS(SELECT 1 FROM moves pm WHERE pm.game_id=g.id AND pm.fen_after LIKE ?))",[k+" %",k+" %"]
-
 @router.get("/position")
 def explore(fen:str=Query(max_length=120),scope:str="personal",account_id:int|None=None,corpus_id:int|None=None,player:str="",speed:str|None=None,start:str|None=None,end:str|None=None,color:str|None=None,limit:int=Query(50,ge=1,le=200),offset:int=Query(0,ge=0)):
     if scope not in ("personal","historical","all"):raise HTTPException(422,"Escopo inválido")
@@ -25,17 +20,18 @@ def explore(fen:str=Query(max_length=120),scope:str="personal",account_id:int|No
     if scope=="personal":clauses.append("g.source!='historical' AND (g.player_color IS NOT NULL OR EXISTS(SELECT 1 FROM game_accounts ga WHERE ga.game_id=g.id))")
     if corpus_id is not None:
         clauses.append("EXISTS(SELECT 1 FROM historical_entries he WHERE he.game_id=g.id AND he.corpus_id=?)");args.append(corpus_id)
-    clause,values=position_clause(fen);clauses.append(clause);args.extend(values)
-    condition=" AND ".join(clauses)
+    condition=" AND ".join(clauses) or '1'
     with connect() as c:
         # Repetitions count once per game, using its first occurrence.
-        sql="""WITH matched AS (SELECT g.*,CASE WHEN g.initial_fen LIKE ? THEN 0 ELSE
-          (SELECT MIN(pm.ply) FROM moves pm WHERE pm.game_id=g.id AND pm.fen_after LIKE ?) END AS at_ply
-          FROM games g WHERE """+condition+"""), next_moves AS (
+        sql="""WITH hits AS (
+          SELECT id AS game_id,0 AS ply FROM games WHERE initial_fen>=? AND initial_fen<?
+          UNION ALL SELECT game_id,ply FROM moves WHERE fen_after>=? AND fen_after<?
+          ), first_hits AS (SELECT game_id,MIN(ply) AS at_ply FROM hits GROUP BY game_id),
+          matched AS (SELECT g.*,h.at_ply FROM first_hits h JOIN games g ON g.id=h.game_id WHERE """+condition+"""), next_moves AS (
           SELECT g.id,g.result,g.white,g.black,g.played_at,g.opening,g.eco,g.at_ply,m.uci
           FROM matched g LEFT JOIN moves m ON m.game_id=g.id AND m.ply=g.at_ply+1)
           """
-        params=[k+" %",k+" %",*args]
+        params=[k+" ",k+"!",k+" ",k+"!",*args]
         total=c.execute(sql+"SELECT COUNT(*) FROM next_moves",params).fetchone()[0]
         rows=c.execute(sql+"""SELECT uci,COUNT(*) n,SUM(result='1-0') white,SUM(result='0-1') black,
           SUM(result='1/2-1/2') draws FROM next_moves WHERE uci IS NOT NULL GROUP BY uci ORDER BY n DESC,uci""",params).fetchall()
