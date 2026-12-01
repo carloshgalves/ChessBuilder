@@ -346,3 +346,59 @@ def reveal(aid:int):
         if a["status"]=="active":finish(c,a,"abandoned",json.loads(a["answers"]))
         a,t=load_attempt(c,aid)
         return state(a,t)
+
+class MasterGenerate(BaseModel):
+    limit:int=Field(default=50,ge=1,le=200)
+    offset:int=Field(default=0,ge=0)
+
+@router.post("/generate-masters")
+def generate_masters(body:MasterGenerate):
+    added=0;scanned=0;eligible=0
+    with connect() as c:
+        c.execute("BEGIN IMMEDIATE")
+        scope=" FROM games g WHERE g.source='historical' AND EXISTS(SELECT 1 FROM jobs j WHERE j.game_id=g.id AND "+saved_sql()+">0)"
+        total=c.execute("SELECT COUNT(*)"+scope).fetchone()[0]
+        for g in c.execute("SELECT g.*"+scope+" ORDER BY g.id LIMIT ? OFFSET ?",(body.limit,body.offset)).fetchall():
+            scanned+=1;job=select_job(c,g["id"]);analyses=get_analyses(c,job)
+            b=chess.Board(g["initial_fen"])
+            for m in c.execute("SELECT ply,uci FROM moves WHERE game_id=? ORDER BY ply",(g["id"],)):
+                a=analyses.get(m["ply"]);move=chess.Move.from_uci(m["uci"])
+                if a and a.get("perspective")==("white" if b.turn else "black"):
+                    solutions=verified_solutions(b,a)
+                    if solutions:
+                        d=diagnose(b,move,a)
+                        themes=sorted({x["theme"] for x in d["findings"] if x["confidence"]=="line_witness" and x["kind"] in ("missed","exploited")})
+                        if themes:
+                            eligible+=1
+                            key=digest(["master-tactics-v1",g["id"],m["ply"],digest(a)])
+                            added+=insert_item(c,"historical",g["id"],m["ply"],job["id"],b,"historical_tactics",themes,solutions,{"historical_san":b.san(move),"engine_best":a["best"],"diagnosis":d,"mode":"first","source_game":g["id"]},None,key)
+                b.push(move)
+    return {"added":added,"eligible":eligible,"games_scanned":scanned,"games_with_analysis":total,"next_offset":body.offset+scanned if body.offset+scanned<total else None}
+
+@router.get("/session-items")
+def session_items(source:str="",exclude:int|None=None,limit:int=Query(100,ge=1,le=200)):
+    with connect() as c:
+        args=[];clause="t.active=1"
+        if source:clause+=" AND t.source=?";args.append(source)
+        if exclude:clause+=" AND t.id<>?";args.append(exclude)
+        rows=c.execute("SELECT t.* FROM training_items t WHERE "+clause+" ORDER BY EXISTS(SELECT 1 FROM training_attempts a WHERE a.item_id=t.id AND a.status IN ('passed','failed')), t.id DESC LIMIT ?",(*args,limit))
+        return [public_item(r) for r in rows]
+
+@router.get("/performance")
+def performance(source:str="",days:int=Query(30,ge=1,le=36500)):
+    from datetime import timedelta
+    cutoff=(datetime.now(timezone.utc)-timedelta(days=days)).isoformat()
+    with connect() as c:
+        sql="""SELECT a.*,t.themes,t.source FROM training_attempts a JOIN training_items t ON t.id=a.item_id
+            WHERE a.status IN ('passed','failed') AND a.finished_at>=?"""
+        args=[cutoff]
+        if source:sql+=" AND t.source=?";args.append(source)
+        rows=c.execute(sql+" ORDER BY a.finished_at DESC,a.id DESC",args).fetchall()
+        groups={}
+        for r in rows:
+            for theme in set(json.loads(r["themes"])):
+                group=groups.setdefault(theme,{"theme":theme,"attempts":0,"correct":0})
+                group["attempts"]+=1;group["correct"]+=int(r["correct"]==1)
+        pending=c.execute("SELECT COUNT(*) FROM training_items t WHERE t.active=1"+(" AND t.source=?" if source else "")+" AND EXISTS(SELECT 1 FROM training_attempts a WHERE a.item_id=t.id AND a.status='failed' AND a.id=(SELECT MAX(b.id) FROM training_attempts b WHERE b.item_id=t.id AND b.status IN ('passed','failed')))",([source] if source else [])).fetchone()[0]
+        correct=sum(r["correct"]==1 for r in rows)
+        return {"attempts":len(rows),"correct":correct,"incorrect":len(rows)-correct,"unique_items":len({r["item_id"] for r in rows}),"repeat":pending,"themes":sorted(groups.values(),key=lambda x:(-x["attempts"],x["theme"]))}
