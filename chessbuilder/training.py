@@ -190,6 +190,8 @@ def state(a,t,reveal=False,conn=None):
     b=reconstruct(t["initial_fen"],json.loads(t["history"]))
     for u in answers:b.push_uci(u)
     data={"id":a["id"],"item":public_item(t),"fen":b.fen(),"answers":answers,"status":a["status"],"hints":a["hints"],"legal_moves":[m.uci() for m in b.legal_moves] if a["status"]=="active" else [],"correct":a["correct"],"elapsed_ms":a["elapsed_ms"]}
+    ev=json.loads(t["evidence"])
+    data["title"]=ev.get("title") or ev.get("book_title")
     root=reconstruct(t["initial_fen"],json.loads(t["history"]))
     data["last_move"]=answers[-1] if answers else (root.peek().uci() if root.move_stack else None)
     data["answer_san"]=[step[3] for step in legal_line(root,answers)] if answers else []
