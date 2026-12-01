@@ -9,7 +9,7 @@ from pydantic import BaseModel,Field
 from chessbuilder.db import connect
 from chessbuilder.review import select_job,get_analyses,filters,metrics
 from chessbuilder.tactics import diagnose,phase
-from chessbuilder.training import now,public_item
+from chessbuilder.training import eligible_sql,now,public_item
 
 router=APIRouter(prefix="/api/coach")
 VERSION="coach-v2"
@@ -197,7 +197,7 @@ def select_plan(c,body,day):
         (SELECT COUNT(*) FROM training_attempts a WHERE a.item_id=t.id AND a.finished_at IS NOT NULL) AS attempted,
         (SELECT MAX(a.finished_at) FROM training_attempts a WHERE a.item_id=t.id AND a.finished_at IS NOT NULL) AS last_attempt,
         (SELECT a.correct FROM training_attempts a WHERE a.item_id=t.id AND a.finished_at IS NOT NULL ORDER BY a.finished_at DESC,a.id DESC LIMIT 1) AS last_correct
-        FROM training_items t LEFT JOIN games g ON g.id=t.game_id LEFT JOIN review_schedule s ON s.item_id=t.id WHERE """+__import__("chessbuilder.training",fromlist=["eligible_sql"]).eligible_sql()+""" AND (? IS NULL OR t.source IN ('lichess','endgame','opening','historical','book') OR g.speed=?) ORDER BY t.id""",(body.speed,body.speed)).fetchall()
+        FROM training_items t LEFT JOIN games g ON g.id=t.game_id LEFT JOIN review_schedule s ON s.item_id=t.id WHERE """+eligible_sql()+""" AND (? IS NULL OR t.source IN ('lichess','endgame','opening','historical','book') OR g.speed=?) ORDER BY t.id""",(body.speed,body.speed)).fetchall()
     ranking=[]
     for r in candidates:
         if body.mode=="latest" and r["source"]=="personal" and r["game_id"] not in selected_ids:continue
