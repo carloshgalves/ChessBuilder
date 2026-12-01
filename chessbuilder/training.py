@@ -392,17 +392,37 @@ def generate_masters(body:MasterGenerate):
         for g in c.execute("SELECT g.*"+scope+" ORDER BY g.id LIMIT ? OFFSET ?",(body.limit,body.offset)).fetchall():
             scanned+=1;job=select_job(c,g["id"]);analyses=get_analyses(c,job)
             b=chess.Board(g["initial_fen"])
+            prior=None
             for m in c.execute("SELECT ply,uci FROM moves WHERE game_id=? ORDER BY ply",(g["id"],)):
                 a=analyses.get(m["ply"]);move=chess.Move.from_uci(m["uci"])
-                if a and a.get("perspective")==("white" if b.turn else "black"):
-                    solutions=verified_solutions(b,a)
-                    if solutions:
-                        d=diagnose(b,move,a)
-                        themes=sorted({x["theme"] for x in d["findings"] if x["confidence"]=="line_witness" and x["kind"] in ("missed","exploited")})
-                        if themes:
-                            eligible+=1
-                            key=digest(["master-tactics-v1",g["id"],m["ply"],digest(a)])
-                            added+=insert_item(c,"historical",g["id"],m["ply"],job["id"],b,"historical_tactics",themes,solutions,{"historical_san":b.san(move),"engine_best":a["best"],"diagnosis":d,"mode":"first","source_game":g["id"]},None,key)
+                if prior and a and a.get("perspective")==("white" if b.turn else "black"):
+                    pa,pm,pb=prior
+                    loss=metrics(pa) if pa else None
+                    if loss and loss["win_loss"]>=10 and pa["played"].get("pv",[])[:1]==[pm.uci()]:
+                        d=diagnose(pb,pm,pa)
+                        themes={x["theme"] for x in d["findings"] if x["confidence"]=="line_witness" and x["kind"]=="allowed"}
+                        solutions=verified_solutions(b,a)
+                        # Require a concrete gain or demonstrated mate and a unique first move
+                        # among searched candidates; abstain from generic positional improvements.
+                        alternatives=[s for s in a.get("alternatives",[]) if s.get("pv") and s["pv"][0]!=a["best"].get("pv",[None])[0] and (s.get("depth") or 0)>=10]
+                        firsts={pv[0] for pv in solutions}
+                        if themes and len(firsts)==1 and (alternatives or b.legal_moves.count()==1) and all(not equivalent(a["best"],s) and win_percent(a["best"])-win_percent(s)>=5 for s in alternatives):
+                            pv=solutions[0]
+                            value={1:1,2:3,3:3,4:5,5:9,6:0}
+                            def balance(pos):
+                                return sum(value[p.piece_type]*(1 if p.color==b.turn else -1) for p in pos.piece_map().values())
+                            steps=legal_line(b,pv[:7])
+                            winning_mate=(a["best"].get("mate") or 0)>0 and any(step[2].is_checkmate() for step in steps)
+                            # Material gain must survive the immediate reply when one exists.
+                            gains=[(i,step) for i,step in enumerate(steps) if i%2==0 and balance(step[2])-balance(b)>=1 and (i+1==len(steps) or balance(steps[i+1][2])-balance(b)>=1)]
+                            if winning_mate or gains:
+                                stop=next((i for i,s in enumerate(steps) if s[2].is_checkmate()),gains[0][0] if gains else 0)
+                                line=pv[:stop+1]
+                                if len(line)%2==1:
+                                    eligible+=1
+                                    key=digest(["master-tactics-v2",g["id"],m["ply"],line])
+                                    added+=insert_item(c,"historical",g["id"],m["ply"],job["id"],b,"historical_tactics",sorted(themes),[line],{"historical_san":b.san(move),"engine_best":a["best"],"diagnosis":d,"mode":"line","source_game":g["id"],"previous_error":pm.uci()},None,key)
+                prior=(a,move,b.copy())
                 b.push(move)
     return {"added":added,"eligible":eligible,"games_scanned":scanned,"games_with_analysis":total,"next_offset":body.offset+scanned if body.offset+scanned<total else None}
 
