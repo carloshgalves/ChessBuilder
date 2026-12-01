@@ -184,7 +184,7 @@ def resolve_turn(mid,region,image,templates,turn):
     try:caption=nearby_caption(mid,region)
     except (OSError,ValueError,RuntimeError):caption=""
     detected=caption_turn(caption)
-    if not detected and not caption.strip() and shutil.which("tesseract"):
+    if not detected and not caption.strip() and image is not None and shutil.which("tesseract"):
         w,h=image.size
         strips=[]
         for a,b in ((region.y-.035,region.y),(region.y+region.height,region.y+region.height+.045)):
@@ -388,7 +388,7 @@ def fill_page(mid:int,page:int,body:AutoFill):
     with connect() as c:
         for item in proposals:
             row=candidate(c,item["id"])
-            if row["status"]!="draft" or row["fen"]:continue
+            if row["status"]!="draft" or (row["fen"] and not (row["note"] or "").startswith("Prévia automática")):continue
             note="Prévia automática; lado a jogar: "+str(item.get("turn_detected") or "não identificado — confirme manualmente")+". Fonte: "+str(item.get("turn_source","manual"))+". Confira peças e orientação. Casas incertas: "+(", ".join(item["uncertain"]) or "nenhuma segundo o classificador")+"."
             c.execute("UPDATE book_candidates SET fen=?,note=? WHERE id=?",(item["fen"],note,item["id"]))
     return {"candidates":proposals,"generic":not bool(body.calibration)}
