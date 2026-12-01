@@ -80,7 +80,7 @@ def phase_summary(rows):
     return [{"phase":ph,"speed":sp,"analysed":len(v),"mean_loss_pp":round(sum(r["loss"] for r in v)/len(v),2),"critical":sum(r["loss"]>=10 for r in v)} for (ph,sp),v in sorted(groups.items())]
 
 def attempt_stats(c):
-    rows=c.execute("""SELECT a.*,t.source,t.themes,t.fen FROM training_attempts a JOIN training_items t ON t.id=a.item_id WHERE a.finished_at IS NOT NULL ORDER BY a.finished_at,a.id""").fetchall()
+    rows=c.execute("""SELECT a.*,t.source,t.themes,t.fen FROM training_attempts a JOIN training_items t ON t.id=a.item_id WHERE a.finished_at IS NOT NULL AND a.correct IS NOT NULL ORDER BY a.finished_at,a.id""").fetchall()
     seen=set();first=[];repeat=[]
     for r in rows:
         position=" ".join(r["fen"].split()[:4])
@@ -197,7 +197,7 @@ def select_plan(c,body,day):
         (SELECT COUNT(*) FROM training_attempts a WHERE a.item_id=t.id AND a.finished_at IS NOT NULL) AS attempted,
         (SELECT MAX(a.finished_at) FROM training_attempts a WHERE a.item_id=t.id AND a.finished_at IS NOT NULL) AS last_attempt,
         (SELECT a.correct FROM training_attempts a WHERE a.item_id=t.id AND a.finished_at IS NOT NULL ORDER BY a.finished_at DESC,a.id DESC LIMIT 1) AS last_correct
-        FROM training_items t LEFT JOIN games g ON g.id=t.game_id LEFT JOIN review_schedule s ON s.item_id=t.id WHERE t.active=1 AND (? IS NULL OR t.source IN ('lichess','endgame','opening','historical','book') OR g.speed=?) ORDER BY t.id""",(body.speed,body.speed)).fetchall()
+        FROM training_items t LEFT JOIN games g ON g.id=t.game_id LEFT JOIN review_schedule s ON s.item_id=t.id WHERE """+__import__("chessbuilder.training",fromlist=["eligible_sql"]).eligible_sql()+""" AND (? IS NULL OR t.source IN ('lichess','endgame','opening','historical','book') OR g.speed=?) ORDER BY t.id""",(body.speed,body.speed)).fetchall()
     ranking=[]
     for r in candidates:
         if body.mode=="latest" and r["source"]=="personal" and r["game_id"] not in selected_ids:continue
