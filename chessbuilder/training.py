@@ -454,9 +454,10 @@ def generate_masters(body:MasterGenerate):
     return {"added":added,"eligible":eligible,"games_scanned":scanned,"games_with_analysis":total,"next_offset":body.offset+scanned if body.offset+scanned<total else None}
 
 @router.get("/session-items")
-def session_items(source:str="",theme:str="",start:str="",end:str="",exclude:int|None=None,limit:int=Query(100,ge=1,le=200)):
+def session_items(source:str="",theme:str="",start:str="",end:str="",exclude:int|None=None,tactics_only:bool=False,limit:int=Query(100,ge=1,le=200)):
     with connect() as c:
         args=[];clause=eligible_sql()
+        if tactics_only:clause+=" AND t.source IN (\'personal\',\'historical\',\'lichess\',\'book\')"
         if source:clause+=" AND t.source=?";args.append(source)
         if source=="historical":clause+=" AND t.kind=\'historical_tactics\' AND json_extract(t.evidence,\'$.previous_error\') IS NOT NULL"
         if theme:clause+=" AND EXISTS(SELECT 1 FROM json_each(t.themes) WHERE value=?)";args.append(theme)
