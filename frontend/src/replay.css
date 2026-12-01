@@ -7,3 +7,23 @@
 .cb-board{position:relative}.board-arrows{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:6}.free-analysis .replay-stage .board{max-width:720px}.explore-candidate{padding:12px 0;border-top:1px solid #333d4c}.explore-candidate>span{float:right;color:#aab4c4;font-size:12px}.free-analysis button[aria-current=step]{background:#365578;outline:1px solid #91c6ff}.free-analysis .panel button{max-width:100%;overflow-wrap:anywhere;white-space:normal}
 
 .strategic-boards{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px}.strategic-boards>div{min-width:0}.strategic-boards p{font-size:12px;overflow-wrap:anywhere}
+
+/* Compact review workspace, independent of global card sizing. */
+.review-workspace .review-grid{grid-template-columns:minmax(0,1.65fr) minmax(290px,1fr);align-items:start;gap:16px}
+.review-workspace .replay-stage{max-width:min(760px,calc(100vh - 170px));width:100%;margin-inline:auto}
+.review-workspace .replay-player-strip{min-height:42px;padding:5px 9px;margin:4px 0;background:var(--panel,#24272c)}
+.review-workspace .replay-clock strong{font-size:1rem;padding:3px 8px;min-width:66px}
+.review-workspace .review-side{min-width:0}.review-workspace .review-pane .panel{padding:8px}
+.review-workspace .replay-moves{max-height:clamp(260px,54vh,620px)}
+.review-workspace .replay-move-row{min-height:27px;grid-template-columns:30px minmax(0,1fr) minmax(0,1fr);gap:1px}
+.review-workspace .replay-move-cell{padding:3px 6px;font-size:13px}.review-workspace .replay-time{font-size:11px}
+.review-workspace .replay-controls{display:flex;justify-content:space-between;gap:4px}.review-workspace .replay-controls button{padding:5px 8px}
+.review-workspace .review-pane[hidden]{display:none!important}
+.chart-readout{font-size:13px;min-height:2.3em;margin:5px 0;font-variant-numeric:tabular-nums}
+.critical-comment{border-left:3px solid #d9a34c;padding:8px 10px;background:#d9a34c14}
+.game-report th{text-align:left;font-weight:500}.game-report td{text-align:right;font-variant-numeric:tabular-nums}.game-report small{opacity:.7}
+.opening-result-bar{display:flex;min-width:95px;height:22px;border-radius:4px;overflow:hidden}
+.opening-result-bar span{display:grid;place-items:center;font-size:10px;overflow:hidden;white-space:nowrap}
+.opening-result-bar [data-result="0"]{background:#e5e5e5;color:#222}.opening-result-bar [data-result="1"]{background:#888;color:#fff}.opening-result-bar [data-result="2"]{background:#343434;color:#fff}
+.position-explorer{overflow-x:auto}.position-explorer input{max-width:100%}
+@media(max-width:950px){.review-workspace .review-grid{grid-template-columns:1fr}.review-workspace .replay-stage{max-width:min(100%,680px)}}
