@@ -16,7 +16,9 @@ def test_source_statistics_and_sessions(tmp_path,monkeypatch):
     monkeypatch.setenv("CHESSBUILDER_DATA_DIR",str(tmp_path));migrate()
     with connect() as c:
         for source in ("personal","historical"):
-            training.insert_item(c,source,None,None,None,chess.Board(),"historical_tactics" if source=="historical" else "best_move",["fork"],[["e2e4"]],{"previous_error":"e7e5"} if source=="historical" else {},None,source)
+            board=chess.Board()
+            if source=="historical":board.push_san("Nf3");board.push_san("Nf6")
+            training.insert_item(c,source,None,None,None,board,"historical_tactics" if source=="historical" else "best_move",["fork"],[["e2e4"]],{"previous_error":"e7e5"} if source=="historical" else {},None,source)
         for item,correct in ((1,1),(2,0)):
             c.execute("INSERT INTO training_attempts(item_id,started_at,finished_at,correct,status) VALUES(?,?,?,?,?)",(item,training.now(),training.now(),correct,"passed" if correct else "failed"))
     assert training.performance(days=30)["attempts"]==2
