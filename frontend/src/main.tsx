@@ -1,14 +1,15 @@
 import {useEffect,useState} from 'react'
 import {createRoot} from 'react-dom/client'
 import {Dashboard,Library,Import,Analysis,Training,Coach,Endgames,Repertoire,Woodpecker,Historical,Books,Bots,Tournaments} from './pages'
+import MyProfile from './MyProfile'
 import './style.css'
 import './workspace.css'
 import {Appearance} from './Board'
-const pages={dashboard:Dashboard,library:Library,import:Import,analysis:Analysis,training:Training,coach:Coach,endgames:Endgames,repertoire:Repertoire,woodpecker:Woodpecker,historical:Historical,books:Books,bots:Bots,tournaments:Tournaments}
-const labels={dashboard:'Visão geral',library:'Partidas',import:'Importar',analysis:'Análise',training:'Treino',coach:'Treinador',endgames:'Finais',repertoire:'Aberturas',woodpecker:'Woodpecker',historical:'História',books:'Livros',bots:'Adversários',tournaments:'Torneios'}
+const pages={profile:MyProfile,dashboard:Dashboard,library:Library,import:Import,analysis:Analysis,training:Training,coach:Coach,endgames:Endgames,repertoire:Repertoire,woodpecker:Woodpecker,historical:Historical,books:Books,bots:Bots,tournaments:Tournaments}
+const labels={profile:'Meu Perfil',dashboard:'Visão geral',library:'Partidas',import:'Importar',analysis:'Análise',training:'Treino',coach:'Treinador',endgames:'Finais',repertoire:'Aberturas',woodpecker:'Woodpecker',historical:'História',books:'Livros',bots:'Adversários',tournaments:'Torneios'}
 type Page=keyof typeof pages;
-const groups:{label:string,pages:Page[]}[]=[{label:'Meu xadrez',pages:['dashboard','library','import','analysis']},{label:'Treinar',pages:['training','coach','endgames','repertoire','woodpecker']},{label:'Estudar',pages:['historical','books']},{label:'Jogar',pages:['bots','tournaments']}]
-const icons:Record<Page,string>={dashboard:'▤',library:'♟',import:'↓',analysis:'⌕',training:'♞',coach:'◎',endgames:'♔',repertoire:'♜',woodpecker:'↻',historical:'♛',books:'▥',bots:'♚',tournaments:'⚑'}
+const groups:{label:string,pages:Page[]}[]=[{label:'Meu xadrez',pages:['profile','dashboard','library','import','analysis']},{label:'Treinar',pages:['training','coach','endgames','repertoire','woodpecker']},{label:'Estudar',pages:['historical','books']},{label:'Jogar',pages:['bots','tournaments']}]
+const icons:Record<Page,string>={profile:'♙',dashboard:'▤',library:'♟',import:'↓',analysis:'⌕',training:'♞',coach:'◎',endgames:'♔',repertoire:'♜',woodpecker:'↻',historical:'♛',books:'▥',bots:'♚',tournaments:'⚑'}
 type Theme='graphite'|'forest'|'slate'
 const themeLabels:Record<Theme,string>={graphite:'Grafite',forest:'Verde',slate:'Ardósia'}
 function pref(key:string){try{return localStorage.getItem(key)}catch{return null}}
