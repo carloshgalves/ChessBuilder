@@ -39,9 +39,9 @@ def test_fide_id_mismatch(local):
     assert not p.profile()["fide"]["results"]
 
 def test_online_account_ratings_use_account_perspective(local):
-    from chessbuilder.importer import parse,store
+    from chessbuilder.importer import parse,store,account_id
     g,raw=next(parse('[White "Ana"]\n[Black "Bia"]\n[WhiteElo "1650"]\n[BlackElo "1750"]\n[Date "2026.11.20"]\n[Result "0-1"]\n\n1. e4 0-1'))
-    store(g,raw,source="lichess",external_id="x",username="Bia")
+    store(g,raw,source="lichess",external_id="x",account=account_id("lichess","Bia")["id"],username="Bia")
     with connect() as c:
         c.execute("UPDATE games SET speed='rapid',played_at='2026-11-20'")
     stats=p.profile()["lichess"][0]["modes"]["rapid"]
