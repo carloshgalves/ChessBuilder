@@ -160,12 +160,25 @@ def import_puzzles(body:PuzzleImport):
             except (ValueError,TypeError,KeyError,AttributeError):invalid+=1
     return {"added":added,"skipped":skipped,"invalid":invalid}
 
+def eligible_sql(alias="t"):
+    # A historical move alone is not a tactical exercise. Preserve old records for study.
+    return (f"{alias}.active=1 AND NOT EXISTS(SELECT 1 FROM training_quarantine q WHERE q.item_id={alias}.id)"
+            f" AND ({alias}.source!='historical' OR ({alias}.kind='historical_tactics' AND json_extract({alias}.evidence,'$.previous_error') IS NOT NULL"
+            f" AND substr({alias}.fen,1,instr({alias}.fen,' ')-1)!='{chess.Board().board_fen()}'))")
+
+def neutral_attempt(c,a,t,reason,quarantine=False):
+    if quarantine:
+        c.execute("INSERT OR IGNORE INTO training_quarantine(item_id,reason) VALUES(?,?)",(t["id"],reason))
+    c.execute("UPDATE training_attempts SET status='abandoned',correct=NULL,finished_at=?,elapsed_ms=NULL WHERE id=? AND status='active'",(now(),a["id"]))
+    a,t=load_attempt(c,a["id"])
+    return {**state(a,t,conn=c),"feedback":"invalid","invalid_reason":reason}
+
 def public_item(row):
     return {k:row[k] for k in ("id","source","game_id","ply","fen","kind","phase","difficulty","created_at")}|{"themes":json.loads(row["themes"]),"turn":"white" if chess.Board(row["fen"]).turn else "black"}
 
 @router.get("/items")
 def items(theme:str|None=None,source:str|None=None,start:str|None=None,end:str|None=None,limit:int=Query(50,ge=1,le=200),offset:int=Query(0,ge=0)):
-    clauses=["t.active=1"];args=[]
+    clauses=[eligible_sql()];args=[]
     if theme:clauses.append("EXISTS(SELECT 1 FROM json_each(t.themes) WHERE value=?)");args.append(theme)
     if source:clauses.append("t.source=?");args.append(source)
     if start:clauses.append("substr(COALESCE(g.played_at,t.created_at),1,10)>=?");args.append(start)
@@ -236,6 +249,7 @@ def start_attempt(item_id:int):
         if not a:
             aid=c.execute("INSERT INTO training_attempts(item_id,started_at) VALUES(?,?)",(item_id,now())).lastrowid
             a=c.execute("SELECT * FROM training_attempts WHERE id=?",(aid,)).fetchone()
+        if c.execute("SELECT 1 FROM training_quarantine WHERE item_id=?",(item_id,)).fetchone():return neutral_attempt(c,a,t,"Exercício retirado para revisão.")
         return state(a,t,conn=c)
 
 
@@ -314,7 +328,13 @@ def answer(aid:int,body:Answer):
                     evidence["reference"]=None
                     candidate["evidence"]=json.dumps(evidence)
                 alternative=(candidate,body.uci)
-    verdict=judge_alternative(*alternative) if alternative else None
+    try:verdict=judge_alternative(*alternative) if alternative else None
+    except HTTPException as exc:
+        if not body.retry or exc.detail!="A avaliação da posição mudou; regenere o exercício":raise
+        with connect() as c:
+            c.execute("BEGIN IMMEDIATE");a,t=load_attempt(c,aid)
+            if a["status"]!="active" or len(json.loads(a["answers"]))!=body.expected_ply:raise HTTPException(409,"Posição mudou")
+            return neutral_attempt(c,a,t,"A análise de referência não é mais reproduzível. Posição retirada para nova análise, sem penalização.",True)
     with connect() as c:
         c.execute("BEGIN IMMEDIATE")
         a,t=load_attempt(c,aid)
@@ -413,7 +433,7 @@ def generate_masters(body:MasterGenerate):
                         # among searched candidates; abstain from generic positional improvements.
                         alternatives=[s for s in a.get("alternatives",[]) if s.get("pv") and s["pv"][0]!=a["best"].get("pv",[None])[0] and (s.get("depth") or 0)>=10]
                         firsts={pv[0] for pv in solutions}
-                        if themes and len(firsts)==1 and (alternatives or b.legal_moves.count()==1) and all(not equivalent(a["best"],s) and win_percent(a["best"]) is not None and win_percent(s) is not None and win_percent(a["best"])-win_percent(s)>=5 for s in alternatives):
+                        if b.ply()>=6 and themes and len(firsts)==1 and (alternatives or b.legal_moves.count()==1) and all(not equivalent(a["best"],s) and win_percent(a["best"]) is not None and win_percent(s) is not None and win_percent(a["best"])-win_percent(s)>=5 for s in alternatives):
                             pv=solutions[0]
                             value={1:1,2:3,3:3,4:5,5:9,6:0}
                             def balance(pos):
@@ -436,7 +456,7 @@ def generate_masters(body:MasterGenerate):
 @router.get("/session-items")
 def session_items(source:str="",theme:str="",start:str="",end:str="",exclude:int|None=None,limit:int=Query(100,ge=1,le=200)):
     with connect() as c:
-        args=[];clause="t.active=1"
+        args=[];clause=eligible_sql()
         if source:clause+=" AND t.source=?";args.append(source)
         if source=="historical":clause+=" AND t.kind=\'historical_tactics\' AND json_extract(t.evidence,\'$.previous_error\') IS NOT NULL"
         if theme:clause+=" AND EXISTS(SELECT 1 FROM json_each(t.themes) WHERE value=?)";args.append(theme)
@@ -452,7 +472,7 @@ def performance(source:str="",days:int=Query(30,ge=1,le=36500)):
     cutoff=(datetime.now(timezone.utc)-timedelta(days=days)).isoformat()
     with connect() as c:
         sql="""SELECT a.*,t.themes,t.source FROM training_attempts a JOIN training_items t ON t.id=a.item_id
-            WHERE a.status IN ('passed','failed','abandoned') AND a.finished_at>=?"""
+            WHERE a.status IN ('passed','failed','abandoned') AND a.correct IS NOT NULL AND a.finished_at>=?"""
         args=[cutoff]
         if source:sql+=" AND t.source=?";args.append(source)
         rows=c.execute(sql+" ORDER BY a.finished_at DESC,a.id DESC",args).fetchall()
@@ -461,6 +481,13 @@ def performance(source:str="",days:int=Query(30,ge=1,le=36500)):
             for theme in set(json.loads(r["themes"])):
                 group=groups.setdefault(theme,{"theme":theme,"attempts":0,"correct":0})
                 group["attempts"]+=1;group["correct"]+=int(r["correct"]==1)
-        pending=c.execute("SELECT COUNT(*) FROM training_items t WHERE t.active=1"+(" AND t.source=?" if source else "")+" AND EXISTS(SELECT 1 FROM training_attempts a WHERE a.item_id=t.id AND COALESCE(a.correct,0)=0 AND a.status!='active' AND a.id=(SELECT MAX(b.id) FROM training_attempts b WHERE b.item_id=t.id AND b.status IN ('passed','failed','abandoned')))",([source] if source else [])).fetchone()[0]
+        pending=c.execute("SELECT COUNT(*) FROM training_items t WHERE t.active=1"+(" AND t.source=?" if source else "")+" AND EXISTS(SELECT 1 FROM training_attempts a WHERE a.item_id=t.id AND a.correct=0 AND a.status!='active' AND a.id=(SELECT MAX(b.id) FROM training_attempts b WHERE b.item_id=t.id AND b.status IN ('passed','failed','abandoned')))",([source] if source else [])).fetchone()[0]
         correct=sum(r["correct"]==1 for r in rows)
         return {"attempts":len(rows),"correct":correct,"incorrect":len(rows)-correct,"unique_items":len({r["item_id"] for r in rows}),"repeat":pending,"themes":sorted(groups.values(),key=lambda x:(-x["attempts"],x["theme"]))}
+
+@router.post("/attempts/{aid}/skip")
+def skip_attempt(aid:int):
+    with connect() as c:
+        c.execute("BEGIN IMMEDIATE");a,t=load_attempt(c,aid)
+        if a["status"]!="active":return state(a,t,conn=c)
+        return neutral_attempt(c,a,t,"Posição pulada; não contabilizada como erro.")
