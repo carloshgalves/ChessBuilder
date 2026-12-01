@@ -192,7 +192,6 @@ def state(a,t,reveal=False,conn=None):
     data["start_move_number"]=root.fullmove_number
     data["start_turn"]="white" if root.turn else "black"
     def errors(c):
-        mistake_schema(c)
         return [dict(r) for r in c.execute("SELECT ply,uci,san FROM training_mistakes WHERE attempt_id=? ORDER BY id",(a["id"],))]
     if conn is not None:data["mistakes"]=errors(conn)
     else:
