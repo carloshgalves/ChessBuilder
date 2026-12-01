@@ -131,7 +131,7 @@ def start(cycle_id:int,item_id:int):
             aid=c.execute("INSERT INTO training_attempts(item_id,started_at) VALUES(?,?)",(item_id,now())).lastrowid
             c.execute("UPDATE wood_cycle_items SET attempt_id=? WHERE cycle_id=? AND item_id=?",(aid,cycle_id,item_id))
         a=c.execute("SELECT * FROM training_attempts WHERE id=?",(aid,)).fetchone()
-        return state(a,t)
+        return state(a,t,conn=c)
 
 @router.post("/cycles/{cycle_id}/complete")
 def complete(cycle_id:int):
