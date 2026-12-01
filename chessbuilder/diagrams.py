@@ -212,3 +212,33 @@ def calibrations(mid:int):
         except (HTTPException,ValueError,OSError):continue
         items.append({"calibration":sha,"samples":len(payload["samples"]),"classes":len({t["piece"] for t in payload["templates"]})})
     return sorted(items,key=lambda x:(-x["samples"],x["calibration"]))[:50]
+
+@router.post("/{mid}/scan/{page}")
+def scan_page(mid:int,page:int):
+    """Create stable, unapproved draft positions from page-region proposals."""
+    regions=suggest_regions(render(mid,page))
+    with connect() as c:
+        c.execute("CREATE TABLE IF NOT EXISTS book_diagram_regions(candidate_id INTEGER PRIMARY KEY REFERENCES book_candidates(id),region TEXT NOT NULL)")
+        c.execute("BEGIN IMMEDIATE") if not c.in_transaction else None
+        m=material(c,mid)
+        result=[]
+        for region in regions:
+            # Coordinate-derived label keeps repeat scans idempotent for identical proposals.
+            key=hashlib.sha256(json.dumps([page,*[round(region[k],4) for k in ("x","y","width","height")]]).encode()).hexdigest()[:12]
+            label=f"Página {page} — diagrama {key}"
+            c.execute("INSERT OR IGNORE INTO book_candidates(material_id,label,page) VALUES(?,?,?)",(mid,label,page))
+            cid=c.execute("SELECT id FROM book_candidates WHERE material_id=? AND label=?",(mid,label)).fetchone()[0]
+            r={k:region[k] for k in ("x","y","width","height")}
+            r.update(page=page,orientation="white")
+            c.execute("INSERT OR IGNORE INTO book_diagram_regions VALUES(?,?)",(cid,json.dumps(r)))
+            result.append({"id":cid,"region":r})
+    return {"candidates":result,"warning":"Regiões candidatas; nenhuma posição publicada."}
+
+@router.get("/{mid}/region/{cid}")
+def candidate_region(mid:int,cid:int):
+    with connect() as c:
+        r=candidate(c,cid)
+        if r["material_id"]!=mid:raise HTTPException(404,"Diagrama não pertence ao material")
+        c.execute("CREATE TABLE IF NOT EXISTS book_diagram_regions(candidate_id INTEGER PRIMARY KEY REFERENCES book_candidates(id),region TEXT NOT NULL)")
+        row=c.execute("SELECT region FROM book_diagram_regions WHERE candidate_id=?",(cid,)).fetchone()
+        return {"region":json.loads(row[0]) if row else None}
