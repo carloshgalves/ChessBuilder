@@ -169,7 +169,7 @@ def load_attempt(c,aid):
     t=c.execute("SELECT * FROM training_items WHERE id=?",(a["item_id"],)).fetchone()
     return a,t
 
-def state(a,t,reveal=False):
+def state(a,t,reveal=False,conn=None):
     answers=json.loads(a["answers"]);solutions=json.loads(t["solution"])
     b=reconstruct(t["initial_fen"],json.loads(t["history"]))
     for u in answers:b.push_uci(u)
@@ -177,6 +177,10 @@ def state(a,t,reveal=False):
     if t["source"]=="endgame":
         ev=json.loads(t["evidence"])
         data["objective"]=ev["goal"];data["theory"]=ev["theory"]
+        from chessbuilder.endgames import latest_feedback
+        if conn is not None:data["move_feedback"]=latest_feedback(conn,a["id"])
+        else:
+            with connect() as feedback_conn:data["move_feedback"]=latest_feedback(feedback_conn,a["id"])
         outcome=b.outcome(claim_draw=True)
         if outcome:data["result"]=outcome.result()
     if reveal or a["status"]!="active":
@@ -196,7 +200,7 @@ def start_attempt(item_id:int):
         if not a:
             aid=c.execute("INSERT INTO training_attempts(item_id,started_at) VALUES(?,?)",(item_id,now())).lastrowid
             a=c.execute("SELECT * FROM training_attempts WHERE id=?",(aid,)).fetchone()
-        return state(a,t)
+        return state(a,t,conn=c)
 
 
 def judge_alternative(item,uci):

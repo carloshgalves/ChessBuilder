@@ -179,20 +179,38 @@ def review(cid:int,body:Review):
             if r["item_id"]:c.execute("UPDATE training_items SET active=0 WHERE id=?",(r["item_id"],))
         c.execute("UPDATE book_candidates SET fen=?,author_lines=?,engine_lines=?,solution_page=?,note=?,status=?,item_id=? WHERE id=?",(b.fen(),json.dumps(author),json.dumps(motor_pv),body.solution_page,body.note,"approved" if item else "draft",item,cid))
     return {"item_id":item,"author_lines":author,"engine_lines":motor_pv,"different":difference,"approved":bool(item)}
+class PositionReview(BaseModel):
+    fen:str=Field(min_length=1,max_length=120)
+
+@router.post("/candidates/{cid}/position")
+def validate_position(cid:int,body:PositionReview):
+    try:b=chess.Board(body.fen)
+    except ValueError:raise HTTPException(422,"FEN inválida")
+    if not b.is_valid():raise HTTPException(422,"Posição inválida")
+    with connect() as c:
+        c.execute("BEGIN IMMEDIATE");r=candidate(c,cid)
+        if r["status"]=="approved" and r["fen"]!=b.fen():
+            raise HTTPException(409,"Crie outro diagrama para alterar a posição de um exercício publicado")
+        if r["status"]!="approved":
+            if r["fen"]!=b.fen():
+                c.execute("UPDATE book_candidates SET author_lines='[]',engine_lines='[]',solution_page=NULL WHERE id=?",(cid,))
+            c.execute("UPDATE book_candidates SET fen=?,status='position' WHERE id=?",(b.fen(),cid))
+    return {"id":cid,"fen":b.fen(),"status":"approved" if r["status"]=="approved" else "position"}
+
 @router.get("/candidates/{cid}/fen",response_class=PlainTextResponse)
 def export_fen(cid:int):
     with connect() as c:
         r=candidate(c,cid)
-        if r["status"]!="approved":raise HTTPException(409,"Posição não revisada")
+        if r["status"] not in ("approved","position"):raise HTTPException(409,"Posição não revisada")
         return r["fen"]
 @router.get("/candidates/{cid}/pgn",response_class=PlainTextResponse)
 def export_pgn(cid:int):
     import chess.pgn
     with connect() as c:
         r=candidate(c,cid)
-        if r["status"]!="approved":raise HTTPException(409,"Posição não revisada")
+        if r["status"] not in ("approved","position"):raise HTTPException(409,"Posição não revisada")
         g=chess.pgn.Game();g.setup(chess.Board(r["fen"]));g.headers["Event"]=r["label"]
-        for pv in json.loads(r["author_lines"]) or json.loads(r["engine_lines"]):
+        for pv in (json.loads(r["author_lines"]) or json.loads(r["engine_lines"])) if r["status"]=="approved" else []:
             node=g
             for u in pv:node=node.add_variation(chess.Move.from_uci(u))
         return str(g)+"\n"
