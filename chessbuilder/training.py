@@ -58,6 +58,7 @@ def insert_item(c,source,game_id,ply,job_id,board,kind,themes,solutions,evidence
     return c.execute("SELECT changes()").fetchone()[0]
 
 class Generate(BaseModel):
+    game_ids:list[int]|None=Field(default=None,max_length=1000)
     speed:str|None=None
     start:str|None=None
     end:str|None=None
@@ -69,6 +70,9 @@ def generate(body:Generate):
     added=eligible=unstable=0
     where,args=filters(source="nonhistorical",speed=body.speed,start=body.start,end=body.end)
     base=where+(" AND " if where else " WHERE ")+"g.player_color IS NOT NULL"
+    if body.game_ids is not None:
+        base+=" AND g.id IN ("+",".join("?" for _ in body.game_ids)+")" if body.game_ids else " AND 0"
+        args.extend(body.game_ids)
     analysed=" AND EXISTS(SELECT 1 FROM jobs j WHERE j.game_id=g.id AND "+saved_sql()+">0)"
     with connect() as c:
         c.execute("BEGIN IMMEDIATE")
