@@ -20,6 +20,6 @@ test('import, dashboard and review a local game',async({page})=>{
  await page.getByRole('button',{name:'1. e4',exact:true}).click();
  await expect(page.getByRole('heading',{name:'e4',exact:true})).toBeVisible();
  await expect(page.locator('.square')).toHaveCount(64);
- await page.getByRole('button',{name:'→',exact:true}).click();
+ await page.getByRole('button',{name:'Próximo lance',exact:true}).click();
  await expect(page.getByRole('heading',{name:'e5',exact:true})).toBeVisible();
 });
