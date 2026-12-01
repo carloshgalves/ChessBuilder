@@ -72,6 +72,8 @@ def migrate(path=None):
 
         if version < 12:
             conn.executescript("BEGIN IMMEDIATE;"+BIBLIOGRAPHY_SCHEMA+"PRAGMA user_version=12; COMMIT;")
+        conn.execute("CREATE INDEX IF NOT EXISTS moves_fen_lookup ON moves(fen_after,game_id,ply)")
+        conn.execute("CREATE INDEX IF NOT EXISTS games_initial_fen_lookup ON games(initial_fen,id)")
 
 HISTORY_SETUP_SCHEMA = """
 CREATE TABLE IF NOT EXISTS historical_setup(
