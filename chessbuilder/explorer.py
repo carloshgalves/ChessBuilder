@@ -36,13 +36,14 @@ def explore(fen:str=Query(max_length=120),scope:str="personal",account_id:int|No
         rows=c.execute(sql+"""SELECT uci,COUNT(*) n,SUM(result='1-0') white,SUM(result='0-1') black,
           SUM(result='1/2-1/2') draws FROM next_moves WHERE uci IS NOT NULL GROUP BY uci ORDER BY n DESC,uci""",params).fetchall()
         game_rows=[dict(r) for r in c.execute(sql+"SELECT * FROM next_moves ORDER BY played_at DESC,id DESC LIMIT ? OFFSET ?",(*params,limit,offset))]
+        openings=[dict(r) for r in c.execute(sql+"SELECT COALESCE(NULLIF(opening,''),'Não classificada') AS name,eco,COUNT(*) AS n,SUM(result='1-0') white,SUM(result='0-1') black,SUM(result='1/2-1/2') draws FROM next_moves GROUP BY 1,2 ORDER BY n DESC,name LIMIT 50",params)]
     continuations=[]
     for r in rows:
         try:san=board.san(board.parse_uci(r["uci"]))
         except ValueError:continue
         completed=r["white"]+r["black"]+r["draws"]
         continuations.append({**dict(r),"san":san,"frequency":100*r["n"]/total if total else None,"completed":completed})
-    return {"total":total,"continuations":continuations,"games":game_rows,"offset":offset,"limit":limit}
+    return {"total":total,"continuations":continuations,"openings":openings,"games":game_rows,"offset":offset,"limit":limit}
 
 @router.get("/events")
 def events(corpus_id:int=Query(ge=1),player:str="",event:str|None=None,year:str|None=None,limit:int=Query(100,ge=1,le=500),offset:int=Query(0,ge=0)):
