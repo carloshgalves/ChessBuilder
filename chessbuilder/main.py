@@ -91,3 +91,6 @@ app.include_router(chess_results_router)
 
 from chessbuilder.opening_catalog import router as opening_catalog_router
 app.include_router(opening_catalog_router)
+
+from chessbuilder.my_profile import router as my_profile_router
+app.include_router(my_profile_router)
