@@ -232,6 +232,7 @@ def state(a,t,reveal=False,conn=None):
             with connect() as feedback_conn:data["move_feedback"]=latest_feedback(feedback_conn,a["id"])
         outcome=b.outcome(claim_draw=True)
         if outcome:data["result"]=outcome.result()
+        elif a["status"]=="passed":data["completion_reason"]="Objetivo defensivo alcançado."
     if reveal or a["status"]!="active":
         data["solutions"]=solutions;data["evidence"]=json.loads(t["evidence"])
         root=reconstruct(t["initial_fen"],json.loads(t["history"]))
@@ -249,7 +250,7 @@ def start_attempt(item_id:int):
         if not a:
             aid=c.execute("INSERT INTO training_attempts(item_id,started_at) VALUES(?,?)",(item_id,now())).lastrowid
             a=c.execute("SELECT * FROM training_attempts WHERE id=?",(aid,)).fetchone()
-        if c.execute("SELECT 1 FROM training_quarantine WHERE item_id=?",(item_id,)).fetchone():return neutral_attempt(c,a,t,"Exercício retirado para revisão.")
+        if not c.execute("SELECT 1 FROM training_items t WHERE t.id=? AND "+eligible_sql(),(item_id,)).fetchone():return neutral_attempt(c,a,t,"Posição fora dos critérios atuais; avance sem penalização.")
         return state(a,t,conn=c)
 
 
