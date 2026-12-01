@@ -161,6 +161,21 @@ def latest_feedback(c,aid):
     row=c.execute("SELECT payload FROM endgame_move_feedback WHERE attempt_id=? ORDER BY ply DESC LIMIT 1",(aid,)).fetchone()
     return json.loads(row[0]) if row else None
 
+def defense_completed(board,user,goal,remote=False,initial=None):
+    # Pedagogical completion, not a declaration of a rules-based draw.
+    if goal!="draw" or initial is None or not initial.pieces(chess.PAWN,not user) or board.pieces(chess.PAWN,not user):return False
+    if board.pieces(chess.PAWN,user):return False
+    v=exact_value(board,remote)
+    if v and v["effective"] is not None:return v["effective"]*(1 if board.turn==user else -1)>=0
+    # Bare opposite-colour bishops: the target pawn has been neutralized.
+    if len(board.piece_map())!=4:return False
+    white=list(board.pieces(chess.BISHOP,chess.WHITE));black=list(board.pieces(chess.BISHOP,chess.BLACK))
+    return bool(len(white)==len(black)==1 and bool(chess.BB_SQUARES[white[0]] & chess.BB_LIGHT_SQUARES)!=bool(chess.BB_SQUARES[black[0]] & chess.BB_LIGHT_SQUARES)
+                and not board.is_check() and not any((lambda child: child.is_checkmate())(after_move(board,m)) for m in board.legal_moves))
+
+def after_move(board,move):
+    child=board.copy();child.push(move);return child
+
 def play_answer(aid,body):
     # Read and perform potentially slow searches outside the database write lock.
     with connect() as c:
@@ -189,13 +204,14 @@ def play_answer(aid,body):
         if not b.outcome(claim_draw=True):
             reply=opponent_move(b,ev["remote"]);b.push(reply);answers.append(reply.uci())
         outcome=b.outcome(claim_draw=True)
+        reached=not outcome and defense_completed(b,user,ev["goal"],ev["remote"],reconstruct(t["initial_fen"],json.loads(t["history"])))
     finally:LOCK.release()
     with connect() as c:
         c.execute("BEGIN IMMEDIATE");current,t=load_attempt(c,aid)
         if current["status"]!="active" or current["answers"]!=a["answers"]:raise HTTPException(409,"Posição mudou")
-        if outcome:
-            win=outcome.winner==user;draw=outcome.winner is None
-            passed=win or (draw and ev["goal"]!="win")
+        if outcome or reached:
+            win=bool(outcome and outcome.winner==user);draw=bool(outcome and outcome.winner is None)
+            passed=reached or win or (draw and ev["goal"]!="win")
             finish(c,current,"passed" if passed else "failed",answers)
             if passed and c.execute("SELECT 1 FROM training_mistakes WHERE attempt_id=?",(aid,)).fetchone():c.execute("UPDATE training_attempts SET correct=0 WHERE id=?",(aid,))
         else:c.execute("UPDATE training_attempts SET answers=? WHERE id=?",(json.dumps(answers),aid))
@@ -204,6 +220,7 @@ def play_answer(aid,body):
     result["tablebase_after_move"]=v
     result["feedback"]="correct" if feedback["outcome"]=="win" or (ev["goal"]=="draw" and feedback["outcome"]=="draw") else None
     if outcome:result["result"]=outcome.result()
+    if reached:result["completion_reason"]="Peão adversário neutralizado; objetivo defensivo alcançado."
     return result
 
 def endgame_hint(aid):
