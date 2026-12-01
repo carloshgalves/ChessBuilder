@@ -1,3 +1,4 @@
+from typing import Literal
 """Native, original starter opening lines and a legal visual editor."""
 import io
 import chess
@@ -104,3 +105,28 @@ def all_existing(g,b,path):
         if token not in g["nodes"].get(k,{}).get("moves",{}):return False
         b.push_uci(token)
     return True
+
+class CatalogPractice(BaseModel):
+    line:int|None=Field(default=None,ge=0)
+    color:Literal["white","black"]|None=None
+
+@router.post("/family/{key}/practice")
+def practice(key:str,body:CatalogPractice):
+    from chessbuilder.training import insert_item,digest
+    if key not in FAMILIES:raise HTTPException(404,"Abertura não encontrada")
+    name,default_color,lines_=FAMILIES[key];color=body.color or default_color
+    if body.line is not None and body.line>=len(lines_):raise HTTPException(422,"Variante inválida")
+    choices=list(enumerate(lines_)) if body.line is None else [(body.line,lines_[body.line])]
+    ids=[]
+    with connect() as c:
+        for i,(title,san) in choices:
+            game=game_for(title,san);moves=list(game.mainline_moves());board=game.board()
+            while moves and board.turn!=(color=="white"):board.push(moves.pop(0))
+            if len(moves)%2==0:moves=moves[:-1]
+            if not moves:continue
+            solution=[m.uci() for m in moves]
+            item_key=digest(["catalog-practice-v1",key,i,color,solution])
+            insert_item(c,"opening",None,None,None,board,"opening_line",[key], [solution],{"title":name+" — "+title,"mode":"line","catalog_key":key},None,item_key)
+            c.execute("UPDATE training_items SET active=1 WHERE item_key=?",(item_key,))
+            ids.append(c.execute("SELECT id FROM training_items WHERE item_key=?",(item_key,)).fetchone()[0])
+    return {"item_ids":ids}
