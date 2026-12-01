@@ -88,3 +88,6 @@ app.include_router(history_setup_router)
 
 from chessbuilder.chess_results import router as chess_results_router
 app.include_router(chess_results_router)
+
+from chessbuilder.opening_catalog import router as opening_catalog_router
+app.include_router(opening_catalog_router)
