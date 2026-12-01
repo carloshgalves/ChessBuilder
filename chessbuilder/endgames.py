@@ -120,7 +120,7 @@ def category(key):
     return "queens"
 
 @router.get("/catalog")
-def catalog()
+def catalog():
     return [{"category":category(e[0]),"topic":"two-rooks" if e[0]=="two-rooks-2" else e[0],"key":e[0],"title":e[1],"fen":e[2],"goal":e[3],"difficulty":e[4],"theory":e[5],"variants":[catalog_board(e,i).fen() for i in range(4)],"provenance":"Original illustrative position; objective checked by tablebase when available."} for e in CATALOG]
 
 class Start(BaseModel):
