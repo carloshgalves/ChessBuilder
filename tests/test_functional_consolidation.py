@@ -38,7 +38,7 @@ def test_historical_events_group_year_and_round(local):
         for i,rnd in enumerate(("10","2","1"),1):c.execute("INSERT INTO historical_entries VALUES(1,?,'Candidates',?)",(i,rnd))
     grouped=events(corpus_id=1,limit=100,offset=0)
     assert [(x["year"],x["games"]) for x in grouped["events"]]==[("1972",1),("1971",2)]
-    selected=events(corpus_id=1,event="Candidates",year="1971",limit=100,offset=0)
+    selected=events(corpus_id=1,event="Torneio de Candidatos",year="1971",limit=100,offset=0)
     assert [x["round"] for x in selected["games"]]==["2","10"]
 
 def test_catalog_all_families_are_legal():
