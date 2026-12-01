@@ -391,6 +391,7 @@ def generate_masters(body:MasterGenerate):
     added=0;scanned=0;eligible=0
     with connect() as c:
         c.execute("BEGIN IMMEDIATE")
+        c.execute("UPDATE training_items SET active=0 WHERE source='historical' AND kind='historical_tactics' AND json_extract(evidence,'$.previous_error') IS NULL")
         scope=" FROM games g WHERE g.source='historical' AND EXISTS(SELECT 1 FROM historical_entries e JOIN historical_corpora h ON h.id=e.corpus_id WHERE e.game_id=g.id AND (h.edition LIKE 'Champion:%' OR h.edition LIKE 'WorldChamp%' OR h.edition LIKE 'FideChamp%' OR h.edition LIKE 'PCAChamp%')) AND EXISTS(SELECT 1 FROM jobs j WHERE j.game_id=g.id AND "+saved_sql()+">0)"
         total=c.execute("SELECT COUNT(*)"+scope).fetchone()[0]
         for g in c.execute("SELECT g.*"+scope+" ORDER BY g.id LIMIT ? OFFSET ?",(body.limit,body.offset)).fetchall():
@@ -410,7 +411,7 @@ def generate_masters(body:MasterGenerate):
                         # among searched candidates; abstain from generic positional improvements.
                         alternatives=[s for s in a.get("alternatives",[]) if s.get("pv") and s["pv"][0]!=a["best"].get("pv",[None])[0] and (s.get("depth") or 0)>=10]
                         firsts={pv[0] for pv in solutions}
-                        if themes and len(firsts)==1 and (alternatives or b.legal_moves.count()==1) and all(not equivalent(a["best"],s) and win_percent(a["best"])-win_percent(s)>=5 for s in alternatives):
+                        if themes and len(firsts)==1 and (alternatives or b.legal_moves.count()==1) and all(not equivalent(a["best"],s) and win_percent(a["best"]) is not None and win_percent(s) is not None and win_percent(a["best"])-win_percent(s)>=5 for s in alternatives):
                             pv=solutions[0]
                             value={1:1,2:3,3:3,4:5,5:9,6:0}
                             def balance(pos):
@@ -435,6 +436,7 @@ def session_items(source:str="",theme:str="",start:str="",end:str="",exclude:int
     with connect() as c:
         args=[];clause="t.active=1"
         if source:clause+=" AND t.source=?";args.append(source)
+        if source=="historical":clause+=" AND t.kind=\'historical_tactics\' AND json_extract(t.evidence,\'$.previous_error\') IS NOT NULL"
         if theme:clause+=" AND EXISTS(SELECT 1 FROM json_each(t.themes) WHERE value=?)";args.append(theme)
         if start:clause+=" AND substr(COALESCE(g.played_at,t.created_at),1,10)>=?";args.append(start)
         if end:clause+=" AND substr(COALESCE(g.played_at,t.created_at),1,10)<=?";args.append(end)
