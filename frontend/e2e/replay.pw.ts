@@ -8,7 +8,7 @@ test('replay shows game ratings and elapsed time and can autoplay',async({page,r
  await page.goto('/?game='+games[0].id)
  await expect(page.locator('.replay-player-strip').filter({hasText:'ReplayFixture'})).toContainText('1772')
  await expect(page.locator('.replay-player-strip').filter({hasText:'ClockFixture'})).toContainText('1820')
- await expect(page.getByRole('button',{name:'1. e4',exact:true})).toContainText('7 s')
+ await expect(page.getByRole('button',{name:'1. e4',exact:true})).toHaveAttribute('title',/tempo gasto 7 s/)
  await page.getByRole('button',{name:'2. Nf3',exact:true}).click()
  await expect(page.getByRole('heading',{name:'Nf3',exact:true})).toBeVisible()
  await expect(page.locator('.replay-player-strip').filter({hasText:'ReplayFixture'})).toContainText('4:53')
