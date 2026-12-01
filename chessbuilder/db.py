@@ -73,6 +73,11 @@ def migrate(path=None):
         if version < 12:
             conn.executescript("BEGIN IMMEDIATE;"+BIBLIOGRAPHY_SCHEMA+"PRAGMA user_version=12; COMMIT;")
         conn.execute("CREATE TABLE IF NOT EXISTS training_mistakes(id INTEGER PRIMARY KEY,attempt_id INTEGER NOT NULL REFERENCES training_attempts(id),ply INTEGER NOT NULL,uci TEXT NOT NULL,san TEXT NOT NULL)")
+        conn.execute("CREATE TABLE IF NOT EXISTS dashboard_revision(id INTEGER PRIMARY KEY CHECK(id=1),revision INTEGER NOT NULL)")
+        conn.execute("INSERT OR IGNORE INTO dashboard_revision VALUES(1,0)")
+        for table in ("games","moves","game_accounts","accounts","move_analysis","jobs"):
+            for operation in ("INSERT","UPDATE","DELETE"):
+                conn.execute(f"CREATE TRIGGER IF NOT EXISTS dashboard_rev_{table}_{operation.lower()} AFTER {operation} ON {table} BEGIN UPDATE dashboard_revision SET revision=revision+1 WHERE id=1; END")
         conn.execute("CREATE INDEX IF NOT EXISTS moves_fen_lookup ON moves(fen_after,game_id,ply)")
         conn.execute("CREATE INDEX IF NOT EXISTS games_initial_fen_lookup ON games(initial_fen,id)")
 
