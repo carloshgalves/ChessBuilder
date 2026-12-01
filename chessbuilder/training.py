@@ -11,6 +11,7 @@ from pydantic import BaseModel,Field
 from chessbuilder.db import connect
 from chessbuilder.review import select_job,get_analyses,metrics,win_percent,filters
 from chessbuilder.tactics import diagnose,phase,legal_line
+from chessbuilder.integrity import saved_sql, complete_sql
 
 router=APIRouter(prefix="/api/training")
 VERSION="exercise-v1"
@@ -61,20 +62,26 @@ class Generate(BaseModel):
     start:str|None=None
     end:str|None=None
     limit:int=Field(default=100,ge=1,le=1000)
+    offset:int=Field(default=0,ge=0)
 
 @router.post("/generate")
 def generate(body:Generate):
     added=eligible=unstable=0
-    where,args=filters(speed=body.speed,start=body.start,end=body.end)
+    where,args=filters(source="nonhistorical",speed=body.speed,start=body.start,end=body.end)
+    base=where+(" AND " if where else " WHERE ")+"g.player_color IS NOT NULL"
+    analysed=" AND EXISTS(SELECT 1 FROM jobs j WHERE j.game_id=g.id AND "+saved_sql()+">0)"
     with connect() as c:
         c.execute("BEGIN IMMEDIATE")
-        games=c.execute("SELECT g.* FROM games g"+where+(" AND " if where else " WHERE ")+"g.player_color IS NOT NULL ORDER BY g.played_at DESC,g.id DESC LIMIT ?",(*args,body.limit)).fetchall()
+        total=c.execute("SELECT COUNT(*) FROM games g"+base,args).fetchone()[0]
+        available=c.execute("SELECT COUNT(*) FROM games g"+base+analysed,args).fetchone()[0]
+        games=c.execute("SELECT g.* FROM games g"+base+analysed+" ORDER BY g.played_at DESC,g.id DESC LIMIT ? OFFSET ?",(*args,body.limit,body.offset)).fetchall()
         for g in games:
             job=select_job(c,g["id"])
             if not job:continue
-            # Retire superseded items even when the new evaluation no longer identifies an error.
-            c.execute("UPDATE training_items SET active=0 WHERE source='personal' AND game_id=?",(g["id"],))
             analyses=get_analyses(c,job)
+            # Do not retire verified exercises because the selected job is partial or quick.
+            if c.execute("SELECT "+complete_sql()+" FROM jobs j WHERE j.id=?",(job["id"],)).fetchone()[0] and all(a.get("settings",{}).get("level") in ("deep","detailed") for a in analyses.values()):
+                c.execute("UPDATE training_items SET active=0 WHERE source='personal' AND game_id=?",(g["id"],))
             b=chess.Board(g["initial_fen"])
             for row in c.execute("SELECT ply,uci FROM moves WHERE game_id=? ORDER BY ply",(g["id"],)).fetchall():
                 m=chess.Move.from_uci(row["uci"])
@@ -116,7 +123,7 @@ def generate(body:Generate):
                                 # exhaustive list of the opponent's best alternatives.
                                 add_exercise(after,"refutation",[badpv[1:]],allowed,{**evidence,"played":None,"reference":None,"mode":"first"})
                 b.push(m)
-    return {"added":added,"eligible":eligible,"unstable":unstable}
+    return {"added":added,"eligible":eligible,"unstable":unstable,"games_scanned":len(games),"games_with_analysis":available,"games_without_analysis":total-available,"next_offset":body.offset+len(games) if body.offset+len(games)<available else None}
 
 class PuzzleImport(BaseModel):
     csv_text:str=Field(min_length=1,max_length=10_000_000)
