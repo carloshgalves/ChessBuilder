@@ -134,7 +134,7 @@ def ordered_candidates(c,mid,reviewed=False):
     condition=" AND b.status IN ('position','approved')" if reviewed else ""
     if c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='book_diagram_regions'").fetchone():
         return c.execute("""SELECT b.* FROM book_candidates b LEFT JOIN book_diagram_regions r ON r.candidate_id=b.id
-          WHERE b.material_id=?"""+condition+""" ORDER BY b.page IS NULL,b.page,
+          WHERE b.material_id=? AND (b.label!='revisar-diagramas' OR NOT EXISTS(SELECT 1 FROM book_candidates other JOIN book_diagram_regions br ON br.candidate_id=other.id WHERE other.material_id=b.material_id))"""+condition+""" ORDER BY b.page IS NULL,b.page,
           round(json_extract(r.region,'$.y')/.045),json_extract(r.region,'$.x'),b.id""",(mid,)).fetchall()
     return c.execute("SELECT b.* FROM book_candidates b WHERE b.material_id=?"+condition+" ORDER BY b.page IS NULL,b.page,b.id",(mid,)).fetchall()
 
