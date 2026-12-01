@@ -6,6 +6,9 @@ import math
 import os
 import shutil
 import threading
+import time
+import logging
+import sqlite3
 from pathlib import Path
 import chess
 import chess.engine
@@ -39,7 +42,17 @@ def settings_json(s):
     return json.dumps(persisted_settings(s),sort_keys=True)
 
 def executable():
-    return os.environ.get("CHESSBUILDER_STOCKFISH") or shutil.which("stockfish") or ("/usr/games/stockfish" if Path("/usr/games/stockfish").is_file() else None)
+    override=os.environ.get("CHESSBUILDER_STOCKFISH")
+    candidates=[override] if override else [shutil.which("stockfish"),"/usr/games/stockfish"]
+    for candidate in candidates:
+        if not candidate:continue
+        path=shutil.which(candidate) or candidate
+        if Path(path).is_file() and os.access(path,os.X_OK):return str(Path(path).resolve())
+    return None
+
+worker_health={"state":"not_started","heartbeat":None,"job_id":None,"error":None}
+def worker_status(state,job_id=None,error=None):
+    worker_health.update(state=state,heartbeat=time.time(),job_id=job_id,error=error)
 
 def temperatures():
     values=[]
@@ -122,10 +135,12 @@ class Worker:
             c.execute("BEGIN IMMEDIATE")
             reconcile_jobs(c)
             c.execute("UPDATE jobs SET status='queued' WHERE status='running'")
+        worker_status("starting")
         self.thread.start()
     def stop(self):
         self.shutdown.set()
         self.thread.join(timeout=20)
+        if not self.thread.is_alive():worker_status("stopped")
     def claim(self):
         with connect() as c:
             c.execute("BEGIN IMMEDIATE")
@@ -136,14 +151,24 @@ class Worker:
         while not self.shutdown.is_set():
             path=executable()
             if not path:
+                worker_status("engine_missing",error="Stockfish não encontrado ou não executável. Verifique CHESSBUILDER_STOCKFISH e /usr/games/stockfish.")
                 self.shutdown.wait(2);continue
-            job=self.claim()
-            if not job:
-                self.shutdown.wait(0.5);continue
+            job=None
             try:
+                job=self.claim()
+                if not job:
+                    worker_status("idle");self.shutdown.wait(0.5);continue
+                worker_status("running",job["id"])
                 self.process(job,path)
             except Exception as exc:
-                with connect() as c: c.execute("UPDATE jobs SET status='failed',error=? WHERE id=? AND status='running'",(str(exc)[:1000],job["id"]))
+                logging.getLogger(__name__).exception("Analysis worker error")
+                worker_status("error",job["id"] if 'job' in locals() and job else None,str(exc)[:1000])
+                try:
+                    if 'job' in locals() and job:
+                        with connect() as c:c.execute("UPDATE jobs SET status='failed',error=? WHERE id=? AND status='running'",(str(exc)[:1000],job["id"]))
+                except sqlite3.Error:
+                    logging.getLogger(__name__).exception("Could not record failed job")
+                self.shutdown.wait(1)
     def process(self,job,path):
         s=Settings.model_validate_json(job["settings"])
         with connect() as c:
@@ -166,9 +191,12 @@ class Worker:
             for row in moves:
                 move=chess.Move.from_uci(row["uci"])
                 if row["ply"] not in saved:
+                    worker_status("running",job["id"])
                     with connect() as c: status=c.execute("SELECT status FROM jobs WHERE id=?",(job["id"],)).fetchone()[0]
                     if self.shutdown.is_set() or status!="running": return
+                    worker_status("waiting_engine",job["id"])
                     with ENGINE_SEARCH_LOCK:
+                        worker_status("running",job["id"])
                         if self.shutdown.is_set():return
                         result=analyse_move(engine,board,move,s,eid)
                     with connect() as c:
@@ -318,7 +346,7 @@ def jobs(status:Literal["queued","running","paused","done","failed","cancelled"]
         rows=c.execute("SELECT j.*,g.white,g.black,g.account_id,g.source,g.speed,g.played_at,"+total_sql()+" AS total_plies,"+saved_sql()+" AS saved_plies"+join+where+
             " ORDER BY CASE j.status WHEN 'running' THEN 0 WHEN 'queued' THEN 1 WHEN 'paused' THEN 2 WHEN 'failed' THEN 3 ELSE 4 END,j.priority DESC,g.played_at DESC,j.id DESC LIMIT ? OFFSET ?",(*args,limit,offset)).fetchall()
         counts={r[0]:r[1] for r in c.execute("SELECT status,COUNT(*) FROM jobs GROUP BY status")}
-        return {"engine_available":bool(executable()),"temperatures_c":temperatures(),"counts":counts,"total":total,"offset":offset,"limit":limit,"jobs":[dict(r) for r in rows]}
+        return {"engine_available":bool(executable()),"engine_path":executable(),"worker":dict(worker_health),"temperatures_c":temperatures(),"counts":counts,"total":total,"offset":offset,"limit":limit,"jobs":[dict(r) for r in rows]}
 
 @router.post("/analysis/jobs/{job_id}/{action}")
 def control(job_id:int,action:str):
