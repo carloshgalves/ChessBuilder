@@ -94,3 +94,6 @@ app.include_router(opening_catalog_router)
 
 from chessbuilder.bibliography import router as bibliography_router
 app.include_router(bibliography_router)
+
+from chessbuilder.explorer import router as explorer_router
+app.include_router(explorer_router)
