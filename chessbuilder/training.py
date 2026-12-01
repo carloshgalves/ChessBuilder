@@ -176,11 +176,27 @@ def load_attempt(c,aid):
     t=c.execute("SELECT * FROM training_items WHERE id=?",(a["item_id"],)).fetchone()
     return a,t
 
+def mistake_schema(c):
+    c.execute("""CREATE TABLE IF NOT EXISTS training_mistakes(
+        id INTEGER PRIMARY KEY,attempt_id INTEGER NOT NULL REFERENCES training_attempts(id),
+        ply INTEGER NOT NULL,uci TEXT NOT NULL,san TEXT NOT NULL)""")
+
 def state(a,t,reveal=False,conn=None):
     answers=json.loads(a["answers"]);solutions=json.loads(t["solution"])
     b=reconstruct(t["initial_fen"],json.loads(t["history"]))
     for u in answers:b.push_uci(u)
     data={"id":a["id"],"item":public_item(t),"fen":b.fen(),"answers":answers,"status":a["status"],"hints":a["hints"],"legal_moves":[m.uci() for m in b.legal_moves] if a["status"]=="active" else [],"correct":a["correct"],"elapsed_ms":a["elapsed_ms"]}
+    root=reconstruct(t["initial_fen"],json.loads(t["history"]))
+    data["last_move"]=answers[-1] if answers else (root.peek().uci() if root.move_stack else None)
+    data["answer_san"]=[step[3] for step in legal_line(root,answers)] if answers else []
+    data["start_move_number"]=root.fullmove_number
+    data["start_turn"]="white" if root.turn else "black"
+    def errors(c):
+        mistake_schema(c)
+        return [dict(r) for r in c.execute("SELECT ply,uci,san FROM training_mistakes WHERE attempt_id=? ORDER BY id",(a["id"],))]
+    if conn is not None:data["mistakes"]=errors(conn)
+    else:
+        with connect() as mc:data["mistakes"]=errors(mc)
     if t["game_id"] and t["source"] in ("personal","historical"):
         def origin(c):
             g=c.execute("SELECT white,black,played_at FROM games WHERE id=?",(t["game_id"],)).fetchone()
@@ -263,6 +279,7 @@ def judge_alternative(item,uci):
 class Answer(BaseModel):
     uci:str=Field(min_length=4,max_length=5)
     expected_ply:int=Field(ge=0)
+    retry:bool=False
 
 def finish(c,a,status,answers):
     elapsed=max(0,int((datetime.now(timezone.utc)-datetime.fromisoformat(a["started_at"])).total_seconds()*1000))
@@ -314,6 +331,10 @@ def answer(aid:int,body:Answer):
                 if full not in stored:
                     stored.append(full)
                     c.execute("UPDATE training_items SET solution=? WHERE id=?",(json.dumps(stored),t["id"]))
+        if not candidates and body.retry:
+            mistake_schema(c)
+            c.execute("INSERT INTO training_mistakes(attempt_id,ply,uci,san) VALUES(?,?,?,?)",(aid,len(answers),body.uci,b.san(m)))
+            return {**state(a,t,conn=c),"feedback":"wrong","wrong_move":body.uci}
         answers.append(body.uci)
         if not candidates:finish(c,a,"failed",answers)
         elif (t["source"]=="personal" and json.loads(t["evidence"]).get("mode")!="line") or any(len(pv)==len(answers) for pv in candidates):
@@ -324,8 +345,11 @@ def answer(aid:int,body:Answer):
             if len(chosen)>len(answers):answers.append(chosen[len(answers)])
             if len(chosen)==len(answers):finish(c,a,"passed",answers)
             else:c.execute("UPDATE training_attempts SET answers=? WHERE id=?",(json.dumps(answers),aid))
+        mistake_schema(c)
+        if c.execute("SELECT 1 FROM training_mistakes WHERE attempt_id=?",(aid,)).fetchone():
+            c.execute("UPDATE training_attempts SET correct=0 WHERE id=? AND status='passed'",(aid,))
         a,t=load_attempt(c,aid)
-        return state(a,t)
+        return {**state(a,t,conn=c),"feedback":"correct" if candidates else "wrong"}
 
 @router.post("/attempts/{aid}/hint")
 def hint(aid:int):
@@ -344,7 +368,7 @@ def hint(aid:int):
         m=pv[len(answers)]
         hints=a["hints"]+1
         c.execute("UPDATE training_attempts SET hints=? WHERE id=?",(hints,aid))
-        return {"hint":"Peça na casa "+m[:2] if hints==1 else "Destino "+m[2:4] if hints==2 else "Lance "+m,"hints":hints}
+        return {"hint":"Peça na casa "+m[:2] if hints==1 else "Destino "+m[2:4] if hints==2 else "Lance "+m,"hints":hints,"from":m[:2],"to":m[2:4] if hints>=2 else None}
 
 @router.post("/attempts/{aid}/reveal")
 def reveal(aid:int):
@@ -353,7 +377,7 @@ def reveal(aid:int):
         a,t=load_attempt(c,aid)
         if a["status"]=="active":finish(c,a,"abandoned",json.loads(a["answers"]))
         a,t=load_attempt(c,aid)
-        return state(a,t)
+        return state(a,t,conn=c)
 
 class MasterGenerate(BaseModel):
     limit:int=Field(default=50,ge=1,le=200)
@@ -401,7 +425,7 @@ def performance(source:str="",days:int=Query(30,ge=1,le=36500)):
     cutoff=(datetime.now(timezone.utc)-timedelta(days=days)).isoformat()
     with connect() as c:
         sql="""SELECT a.*,t.themes,t.source FROM training_attempts a JOIN training_items t ON t.id=a.item_id
-            WHERE a.status IN ('passed','failed') AND a.finished_at>=?"""
+            WHERE a.status IN ('passed','failed','abandoned') AND a.finished_at>=?"""
         args=[cutoff]
         if source:sql+=" AND t.source=?";args.append(source)
         rows=c.execute(sql+" ORDER BY a.finished_at DESC,a.id DESC",args).fetchall()
@@ -410,6 +434,6 @@ def performance(source:str="",days:int=Query(30,ge=1,le=36500)):
             for theme in set(json.loads(r["themes"])):
                 group=groups.setdefault(theme,{"theme":theme,"attempts":0,"correct":0})
                 group["attempts"]+=1;group["correct"]+=int(r["correct"]==1)
-        pending=c.execute("SELECT COUNT(*) FROM training_items t WHERE t.active=1"+(" AND t.source=?" if source else "")+" AND EXISTS(SELECT 1 FROM training_attempts a WHERE a.item_id=t.id AND a.status='failed' AND a.id=(SELECT MAX(b.id) FROM training_attempts b WHERE b.item_id=t.id AND b.status IN ('passed','failed')))",([source] if source else [])).fetchone()[0]
+        pending=c.execute("SELECT COUNT(*) FROM training_items t WHERE t.active=1"+(" AND t.source=?" if source else "")+" AND EXISTS(SELECT 1 FROM training_attempts a WHERE a.item_id=t.id AND COALESCE(a.correct,0)=0 AND a.status!='active' AND a.id=(SELECT MAX(b.id) FROM training_attempts b WHERE b.item_id=t.id AND b.status IN ('passed','failed','abandoned')))",([source] if source else [])).fetchone()[0]
         correct=sum(r["correct"]==1 for r in rows)
         return {"attempts":len(rows),"correct":correct,"incorrect":len(rows)-correct,"unique_items":len({r["item_id"] for r in rows}),"repeat":pending,"themes":sorted(groups.values(),key=lambda x:(-x["attempts"],x["theme"]))}
