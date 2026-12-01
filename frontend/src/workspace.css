@@ -29,3 +29,5 @@
 @media(max-width:900px){.puzzle-layout{grid-template-columns:1fr}.puzzle-board{max-width:600px}.puzzle-moves{max-height:210px}}
 
 .cb-board .puzzle-hint-square::before{content:'';position:absolute;inset:5%;border:4px solid #70bd57;border-radius:50%;pointer-events:none;z-index:5}
+
+.endgame-topic-list{display:grid;gap:8px}.endgame-topic-list .theme-card{width:100%;min-height:60px}.wood-home .theme-grid{grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}.wood-home .panel .theme-card{width:100%;margin-bottom:5px}.wood-create{display:grid;gap:8px;margin-top:12px}.wood-preview{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:10px;max-height:460px;overflow:auto}.wood-preview label{display:grid;gap:3px}.wood-preview .board{width:100%;max-width:180px}.wood-home progress{width:100%;accent-color:#7ca65a}.endgame-home .puzzle-board .board{margin:auto}
