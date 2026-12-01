@@ -3,6 +3,7 @@ import chess
 from fastapi import APIRouter,HTTPException,Query
 from chessbuilder.db import connect
 from chessbuilder.review import filters
+from chessbuilder.historical_metadata import ensure_metadata,category_clause
 router=APIRouter(prefix="/api/explorer")
 
 def board_key(fen):
@@ -46,17 +47,27 @@ def explore(fen:str=Query(max_length=120),scope:str="personal",account_id:int|No
     return {"total":total,"continuations":continuations,"openings":openings,"games":game_rows,"offset":offset,"limit":limit}
 
 @router.get("/events")
-def events(corpus_id:int=Query(ge=1),player:str="",event:str|None=None,year:str|None=None,limit:int=Query(100,ge=1,le=500),offset:int=Query(0,ge=0)):
+def events(corpus_id:int=Query(ge=1),player:str="",event:str|None=None,year:str|None=None,category:str="",limit:int=Query(100,ge=1,le=500),offset:int=Query(0,ge=0)):
     clauses=["e.corpus_id=?"];args=[corpus_id]
     if player:clauses.append("(g.white LIKE ? OR g.black LIKE ?)");args.extend(["%"+player+"%"]*2)
-    name="COALESCE(NULLIF(TRIM(e.event),''),'Evento não informado')"
-    yr="CASE WHEN substr(g.played_at,1,4) GLOB '[0-9][0-9][0-9][0-9]' THEN substr(g.played_at,1,4) ELSE 'Ano não informado' END"
+    name="d.event"
+    yr="d.year"
     if event is not None:clauses.append(name+"=?");args.append(event)
     if year is not None:clauses.append(yr+"=?");args.append(year)
-    base=" FROM historical_entries e JOIN games g ON g.id=e.game_id WHERE "+" AND ".join(clauses)
+    condition,extra=category_clause(category);clauses.append(condition);args.extend(extra)
+    base=" FROM historical_entries e JOIN games g ON g.id=e.game_id JOIN historical_display d ON d.game_id=e.game_id AND d.corpus_id=e.corpus_id WHERE "+" AND ".join(clauses)
     with connect() as c:
+        ensure_metadata(c,corpus_id)
         if event is None:
             return {"events":[dict(r) for r in c.execute("SELECT "+name+" AS event,"+yr+" AS year,COUNT(*) AS games,MIN(g.played_at) AS first_date"+base+" GROUP BY 1,2 ORDER BY year DESC,event LIMIT ? OFFSET ?",(*args,limit,offset))]}
         # Numeric round ordering for undated games; preserve uncertainty for missing data.
-        result=[dict(r) for r in c.execute("SELECT g.id,g.white,g.black,g.result,g.played_at,e.round"+base+" ORDER BY g.played_at IS NULL,g.played_at,CAST(e.round AS INTEGER),e.round,g.id LIMIT ? OFFSET ?",(*args,limit,offset))]
+        result=[dict(r) for r in c.execute("SELECT g.id,g.white,g.black,g.result,g.played_at,e.round,d.year,d.event"+base+" ORDER BY g.played_at IS NULL,g.played_at,CAST(e.round AS INTEGER),e.round,g.id LIMIT ? OFFSET ?",(*args,limit,offset))]
     return {"games":result}
+
+@router.get("/categories")
+def categories(corpus_id:int=Query(ge=1)):
+    with connect() as c:
+        ensure_metadata(c,corpus_id)
+        counts={r[0]:r[1] for r in c.execute("SELECT category,COUNT(*) FROM historical_display WHERE corpus_id=? GROUP BY category",(corpus_id,))}
+        counts["matches"]=c.execute("SELECT COUNT(*) FROM historical_display WHERE corpus_id=? AND is_match=1",(corpus_id,)).fetchone()[0]
+        return counts
