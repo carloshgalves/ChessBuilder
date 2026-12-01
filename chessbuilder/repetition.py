@@ -5,7 +5,7 @@ from datetime import datetime,timedelta,timezone
 from fastapi import APIRouter,HTTPException,Query
 from pydantic import BaseModel,Field
 from chessbuilder.db import connect
-from chessbuilder.training import now,state
+from chessbuilder.training import now,state,eligible_sql,neutral_attempt
 
 router=APIRouter(prefix="/api/repetition")
 VERSION="interval-v1"
@@ -32,11 +32,11 @@ def sync_reviews(c):
         LEFT JOIN review_events e ON e.attempt_id=a.id
         LEFT JOIN review_schedule s ON s.item_id=a.item_id
         JOIN training_items t ON t.id=a.item_id
-        WHERE a.finished_at IS NOT NULL AND t.source!='endgame_recognition'
+        WHERE a.finished_at IS NOT NULL AND a.correct IS NOT NULL AND t.source!='endgame_recognition'
         AND (e.attempt_id IS NULL OR s.version IS NULL OR s.version!=?)""",(VERSION,)).fetchall()
     for (item_id,) in affected:
         rows=c.execute("""SELECT a.*,t.source FROM training_attempts a JOIN training_items t ON t.id=a.item_id
-            WHERE a.item_id=? AND a.finished_at IS NOT NULL ORDER BY a.finished_at,a.id""",(item_id,)).fetchall()
+            WHERE a.item_id=? AND a.finished_at IS NOT NULL AND a.correct IS NOT NULL ORDER BY a.finished_at,a.id""",(item_id,)).fetchall()
         prev=None
         for a in rows:
             prev=next_review(prev,a["correct"],a["hints"],a["elapsed_ms"],datetime.fromisoformat(a["finished_at"]),a["source"])
@@ -53,7 +53,7 @@ def due(source:str|None=None,limit:int=Query(100,ge=1,le=500)):
         c.execute("BEGIN IMMEDIATE");sync_reviews(c)
         rows=c.execute("""SELECT t.id,t.source,t.kind,t.themes,s.due_at,s.interval_days,s.difficulty,s.repetitions
             FROM training_items t LEFT JOIN review_schedule s ON s.item_id=t.id
-            WHERE t.active=1 AND (? IS NULL OR t.source=?) AND (s.due_at IS NULL OR s.due_at<=?)
+            WHERE """+eligible_sql()+""" AND (? IS NULL OR t.source=?) AND (s.due_at IS NULL OR s.due_at<=?)
             ORDER BY s.due_at IS NULL,s.due_at,t.id LIMIT ?""",(source,source,now(),limit)).fetchall()
         return [{**dict(r),"themes":json.loads(r["themes"]),"new":r["due_at"] is None} for r in rows]
 
@@ -68,7 +68,7 @@ def create_collection(body:Collection):
     with connect() as c:
         c.execute("BEGIN IMMEDIATE")
         for item in body.item_ids:
-            if not c.execute("SELECT 1 FROM training_items WHERE id=? AND active=1",(item,)).fetchone():raise HTTPException(422,"Exercício indisponível: "+str(item))
+            if not c.execute("SELECT 1 FROM training_items t WHERE t.id=? AND "+eligible_sql()+"",(item,)).fetchone():raise HTTPException(422,"Exercício indisponível: "+str(item))
         cid=c.execute("INSERT INTO wood_collections(name,created_at,order_mode,item_ids) VALUES(?,?,?,?)",(body.name,now(),body.order_mode,json.dumps(body.item_ids))).lastrowid
         return {"id":cid}
 
@@ -84,9 +84,10 @@ def cycle_state(c,cycle_id):
         FROM wood_cycle_items w JOIN training_items t ON t.id=w.item_id
         LEFT JOIN training_attempts a ON a.id=w.attempt_id WHERE w.cycle_id=? ORDER BY w.ordinal""",(cycle_id,)).fetchall()
     finished=[r for r in rows if r["status"] in ("passed","failed","abandoned")]
-    correct=sum(r["correct"]==1 and r["hints"]==0 for r in finished)
+    graded=[r for r in finished if r["correct"] is not None]
+    correct=sum(r["correct"]==1 and r["hints"]==0 for r in graded)
     elapsed=sum(r["elapsed_ms"] or 0 for r in finished)
-    metrics={"total":len(rows),"finished":len(finished),"unassisted_correct":correct,"accuracy":correct/len(finished) if finished else None,"elapsed_ms":elapsed,"target_ms":s["target_minutes"]*60000}
+    metrics={"total":len(rows),"finished":len(finished),"unassisted_correct":correct,"accuracy":correct/len(graded) if graded else None,"skipped":len(finished)-len(graded),"elapsed_ms":elapsed,"target_ms":s["target_minutes"]*60000}
     return {**dict(s),"items":[dict(r) for r in rows],"metrics":metrics}
 
 class Cycle(BaseModel):
@@ -131,6 +132,7 @@ def start(cycle_id:int,item_id:int):
             aid=c.execute("INSERT INTO training_attempts(item_id,started_at) VALUES(?,?)",(item_id,now())).lastrowid
             c.execute("UPDATE wood_cycle_items SET attempt_id=? WHERE cycle_id=? AND item_id=?",(aid,cycle_id,item_id))
         a=c.execute("SELECT * FROM training_attempts WHERE id=?",(aid,)).fetchone()
+        if a["status"]=="active" and not c.execute("SELECT 1 FROM training_items t WHERE t.id=? AND "+eligible_sql(),(item_id,)).fetchone():return neutral_attempt(c,a,t,"Posição antiga fora dos critérios atuais; avance sem penalização.")
         return state(a,t,conn=c)
 
 @router.post("/cycles/{cycle_id}/complete")
