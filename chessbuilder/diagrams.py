@@ -3,6 +3,8 @@ import hashlib
 import io
 import json
 import tempfile
+from functools import lru_cache
+from pathlib import Path
 from typing import Literal
 import chess
 from fastapi import APIRouter,HTTPException
@@ -43,7 +45,7 @@ class Recognize(BaseModel):
     region:Region
     candidate_id:int=Field(ge=1)
     turn:Literal["w","b"]
-    calibration:str=Field(pattern="^[a-f0-9]{64}$")
+    calibration:str|None=Field(default=None,pattern="^[a-f0-9]{64}$")
 
 def render(mid,page):
     pdfium,Image,np=dependencies()
@@ -93,24 +95,25 @@ def make_templates(cells,fen,orientation):
     if len({t["piece"] for t in templates})<5:raise HTTPException(422,"Calibração precisa de maior variedade de peças")
     return templates
 
-def classify(cells,templates,orientation,turn):
+def classify(cells,templates,orientation,turn,preview=False):
     _,_,np=dependencies()
     matches=[];board=chess.Board(None);uncertain=[]
+    banks={p:([t["piece"] for t in templates if t["parity"]==p],np.asarray([t["pixels"] for t in templates if t["parity"]==p],dtype=np.float32)) for p in (0,1)}
     for i,cell in enumerate(cells):
         sq=square(i,orientation);distances={}
-        for t in templates:
-            if t["parity"]!=parity(sq):continue
-            d=float(np.mean((cell-np.asarray(t["pixels"],dtype=np.float32))**2))
-            distances[t["piece"]]=min(d,distances.get(t["piece"],float("inf")))
+        labels,bank=banks[parity(sq)]
+        if len(labels):
+            for label,d in zip(labels,np.mean((bank-cell)**2,axis=1)):
+                distances[label]=min(float(d),distances.get(label,float("inf")))
         ranked=sorted(distances.items(),key=lambda p:(p[1],p[0]))
         best,error=ranked[0] if ranked else (".",1)
         margin=ranked[1][1]-error if len(ranked)>1 else 0
         # Scores are residuals, not calibrated probabilities.
         accepted=len(ranked)>1 and error<=.018 and margin>=.002
         name=chess.square_name(sq)
-        if accepted and best!=".":board.set_piece_at(sq,chess.Piece.from_symbol(best))
+        if (accepted or preview) and best!=".":board.set_piece_at(sq,chess.Piece.from_symbol(best))
         if not accepted:uncertain.append(name)
-        matches.append({"square":name,"piece":best if accepted else None,"error":round(error,5),"margin":round(margin,5)})
+        matches.append({"square":name,"piece":best if accepted else None,"guess":best,"error":round(error,5),"margin":round(margin,5)})
     board.turn=turn=="w";board.castling_rights=0;board.ep_square=None
     return {"fen":board.fen(),"uncertain":uncertain,"matches":matches,"legal_shape":board.is_valid(),"approved":False}
 
@@ -157,10 +160,10 @@ def recognize(mid:int,body:Recognize):
         r=candidate(c,body.candidate_id)
         if r["material_id"]!=mid or r["status"] not in ("draft","position"):raise HTTPException(409,"Selecione um rascunho do material")
         if r["page"]!=body.region.page:raise HTTPException(422,"Página do candidato não coincide")
-    payload=load_calibration(mid,body.calibration)
-    result=classify(extract_cells(render(mid,body.region.page),body.region),payload["templates"],body.region.orientation,body.turn)
+    templates=load_calibration(mid,body.calibration)["templates"] if body.calibration else generic_templates()
+    result=classify(extract_cells(render(mid,body.region.page),body.region),templates,body.region.orientation,body.turn,preview=True)
     # No database changes here. The existing editor requires manual approval.
-    return {**result,"provenance":{"material_id":mid,"candidate_id":body.candidate_id,"region":body.region.model_dump(),"calibration":body.calibration,"version":VERSION}}
+    return {**result,"provenance":{"material_id":mid,"candidate_id":body.candidate_id,"region":body.region.model_dump(),"calibration":body.calibration,"version":VERSION,"generic":not bool(body.calibration)}}
 
 def suggest_regions(image):
     """Find axis-aligned, alternating chessboard-like square regions. Proposals only."""
@@ -216,7 +219,10 @@ def calibrations(mid:int):
 @router.post("/{mid}/scan/{page}")
 def scan_page(mid:int,page:int):
     """Create stable, unapproved draft positions from page-region proposals."""
-    regions=suggest_regions(render(mid,page))
+    image=render(mid,page)
+    regions=suggest_regions(image)
+    # Group nearby top edges into rows, then read from left to right.
+    regions.sort(key=lambda x:(round(x["y"]/.045),x["x"]))
     with connect() as c:
         c.execute("CREATE TABLE IF NOT EXISTS book_diagram_regions(candidate_id INTEGER PRIMARY KEY REFERENCES book_candidates(id),region TEXT NOT NULL)")
         c.execute("BEGIN IMMEDIATE") if not c.in_transaction else None
@@ -242,3 +248,56 @@ def candidate_region(mid:int,cid:int):
         c.execute("CREATE TABLE IF NOT EXISTS book_diagram_regions(candidate_id INTEGER PRIMARY KEY REFERENCES book_candidates(id),region TEXT NOT NULL)")
         row=c.execute("SELECT region FROM book_diagram_regions WHERE candidate_id=?",(cid,)).fetchone()
         return {"region":json.loads(row[0]) if row else None}
+
+@lru_cache(maxsize=1)
+def generic_templates():
+    """Bootstrap proposals from the already bundled piece artwork, not a trained OCR model."""
+    _,Image,np=dependencies()
+    try:import cairosvg
+    except (ImportError,OSError) as exc:raise HTTPException(503,"Instale CairoSVG e libcairo2 para reconhecimento inicial.") from exc
+    root=Path(__file__).resolve().parent.parent/"frontend"/"public"/"piece-assets"
+    templates=[]
+    for parity_ in (0,1):
+        # A range of printed gray squares and light squares.
+        levels=(95,130,165,195,220) if parity_==0 else (220,245,255)
+        for gray in levels:
+            templates.append({"piece":".","parity":parity_,"pixels":np.full(SIZE*SIZE,gray/255,dtype=np.float32).tolist()})
+    for style in ("cburnett","merida","chessnut","spatial","celtic"):
+        for symbol in "KQRBNPkqrbnp":
+            path=root/style/(("w" if symbol.isupper() else "b")+symbol.upper()+".svg")
+            if not path.is_file():continue
+            try:
+                art=Image.open(io.BytesIO(cairosvg.svg2png(bytestring=path.read_bytes(),output_width=64,output_height=64))).convert("RGBA")
+            except Exception:continue
+            for size in (25,30,34,40):
+                glyph=art.resize((size,size),Image.Resampling.LANCZOS)
+                for parity_ in (0,1):
+                    for gray in ((95,130,165,195,220) if parity_==0 else (220,245,255)):
+                        canvas=Image.new("RGBA",(SIZE,SIZE),(gray,gray,gray,255))
+                        canvas.paste(glyph,((SIZE-size)//2,(SIZE-size)//2),glyph)
+                        templates.append({"piece":symbol,"parity":parity_,"pixels":(np.asarray(canvas.convert("L"),dtype=np.float32).reshape(-1)/255).tolist()})
+    if len({x["piece"] for x in templates})<13:raise HTTPException(503,"Conjuntos locais de peças incompletos")
+    return templates
+
+class AutoFill(BaseModel):
+    turn:Literal["w","b"]="w"
+    calibration:str|None=Field(default=None,pattern="^[a-f0-9]{64}$")
+    orientation:Literal["white","black"]="white"
+
+@router.post("/{mid}/fill/{page}")
+def fill_page(mid:int,page:int,body:AutoFill):
+    scanned=scan_page(mid,page)
+    im=render(mid,page)
+    templates=load_calibration(mid,body.calibration)["templates"] if body.calibration else generic_templates()
+    proposals=[]
+    for item in scanned["candidates"]:
+        region=Region(**{**item["region"],"orientation":body.orientation})
+        result=classify(extract_cells(im,region),templates,region.orientation,body.turn,preview=True)
+        proposals.append({"id":item["id"],**result})
+    with connect() as c:
+        for item in proposals:
+            row=candidate(c,item["id"])
+            if row["status"]!="draft" or row["fen"]:continue
+            note="Prévia automática; confirme peças, orientação e lado a jogar. Casas incertas: "+(", ".join(item["uncertain"]) or "nenhuma segundo o classificador")+"."
+            c.execute("UPDATE book_candidates SET fen=?,note=? WHERE id=?",(item["fen"],note,item["id"]))
+    return {"candidates":proposals,"generic":not bool(body.calibration)}
