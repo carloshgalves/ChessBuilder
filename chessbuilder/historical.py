@@ -160,7 +160,7 @@ def games(corpus_id:int|None=None,player:str="",opening:str="",start:str="",end:
         ensure_metadata(c,corpus_id)
         return [dict(r) for r in c.execute("""SELECT DISTINCT g.id,g.white,g.black,g.white_rating,g.black_rating,g.played_at,g.result,g.opening,g.eco,d.year,d.event,
             (SELECT COUNT(*) FROM moves m WHERE m.game_id=g.id) AS plies
-            FROM historical_entries e JOIN historical_corpora c ON c.id=e.corpus_id JOIN games g ON g.id=e.game_id JOIN historical_display d ON d.game_id=e.game_id AND d.corpus_id=e.corpus_id WHERE """+" AND ".join(clauses)+" ORDER BY g.played_at DESC,g.id LIMIT ? OFFSET ?",(*args,limit,offset))]
+            FROM historical_entries e JOIN historical_corpora c ON c.id=e.corpus_id JOIN games g ON g.id=e.game_id JOIN historical_display_v2 d ON d.game_id=e.game_id AND d.corpus_id=e.corpus_id WHERE """+" AND ".join(clauses)+" ORDER BY g.played_at DESC,g.id LIMIT ? OFFSET ?",(*args,limit,offset))]
 class Curate(BaseModel):
     game_id:int
     ply:int=Field(ge=1)
