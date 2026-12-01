@@ -97,3 +97,6 @@ app.include_router(bibliography_router)
 
 from chessbuilder.explorer import router as explorer_router
 app.include_router(explorer_router)
+
+from chessbuilder.my_profile import router as my_profile_router
+app.include_router(my_profile_router)
