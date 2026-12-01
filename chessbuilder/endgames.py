@@ -201,10 +201,12 @@ def play_answer(aid,body):
                 mistake_schema(c)
                 c.execute("INSERT INTO training_mistakes(attempt_id,ply,uci,san) VALUES(?,?,?,?)",(aid,len(answers)-1,m.uci(),san))
                 return {**state(current,t,conn=c),"feedback":"wrong","wrong_move":m.uci(),"move_feedback":feedback}
-        if not b.outcome(claim_draw=True):
+        initial=reconstruct(t["initial_fen"],json.loads(t["history"]))
+        reached=not b.outcome(claim_draw=True) and defense_completed(b,user,ev["goal"],ev["remote"],initial)
+        if not reached and not b.outcome(claim_draw=True):
             reply=opponent_move(b,ev["remote"]);b.push(reply);answers.append(reply.uci())
         outcome=b.outcome(claim_draw=True)
-        reached=not outcome and defense_completed(b,user,ev["goal"],ev["remote"],reconstruct(t["initial_fen"],json.loads(t["history"])))
+        reached=not outcome and (reached or defense_completed(b,user,ev["goal"],ev["remote"],initial))
     finally:LOCK.release()
     with connect() as c:
         c.execute("BEGIN IMMEDIATE");current,t=load_attempt(c,aid)
