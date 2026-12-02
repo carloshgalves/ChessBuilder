@@ -91,7 +91,7 @@ def build(key,root=ROOT):
             data=events.fetch_source(key)
             try:raw=data.decode("utf-8-sig")
             except UnicodeDecodeError:raw=data.decode("latin-1")
-            accepted,rejected=events.ingest(key,raw)
+            accepted,rejected=events.ingest(key,raw,facts_only=True)
             if not accepted:raise ValueError("Nenhuma partida válida")
             with connect() as c:
                 events.initialize(c)
