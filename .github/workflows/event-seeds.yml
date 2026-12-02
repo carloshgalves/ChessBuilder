@@ -1,0 +1,47 @@
+name: Build bundled event databases
+on:
+  push:
+    branches: [feat/historical-events, main]
+    paths:
+      - '.github/workflows/event-seeds.yml'
+      - 'chessbuilder/event_seed.py'
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: event-seed-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  build:
+    if: github.repository == 'carloshgalves/ChessBuilder'
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -e .
+      - name: Build normalized historical snapshots
+        id: build
+        continue-on-error: true
+        run: python -m chessbuilder.event_seed
+      - name: Publish completed editions to branch
+        if: always() && steps.build.outcome != 'skipped'
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p chessbuilder/event_seeds
+          git add chessbuilder/event_seeds
+          if git diff --cached --quiet; then
+            echo "No new verified snapshots."
+          else
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit -m "Bundle verified historical event databases"
+            git pull --rebase origin "${{ github.ref_name }}"
+            git push origin HEAD:"${{ github.ref_name }}"
+          fi
+          test "${{ steps.build.outcome }}" = success
