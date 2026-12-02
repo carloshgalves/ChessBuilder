@@ -13,7 +13,7 @@ def test_install_snapshot_offline_preserves_personal_games(tmp_path,monkeypatch)
     migrate();events.ingest("WorldCup2023",PGN)
     with connect() as c:
         events.publish(c,"WorldCup2023",1,0)
-        c.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    with connect() as c:c.execute("PRAGMA wal_checkpoint(TRUNCATE)")
     root=tmp_path/"bundle";root.mkdir()
     snap=root/"WorldCup2023.sqlite3.gz"
     with db_path().open("rb") as src,gzip.open(snap,"wb") as dst:shutil.copyfileobj(src,dst)
