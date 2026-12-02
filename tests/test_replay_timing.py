@@ -32,3 +32,17 @@ def test_daily_and_missing_clock_no_inference(tmp_path,monkeypatch):
     store(g,p,"chess.com","rapid",meta={"speed":"rapid"})
     m=detail(2)["moves"]
     assert m[2]["elapsed_seconds"]==15 and m[6]["elapsed_seconds"] is None
+
+def test_timing_recovers_from_pgn_and_enriches_identical_reimport(tmp_path,monkeypatch):
+    from chessbuilder.db import connect
+    monkeypatch.setenv("CHESSBUILDER_DATA_DIR",str(tmp_path));migrate()
+    raw='[White "A"]\n[Black "B"]\n[TimeControl "300+5"]\n\n1. e4 {original} e5 2. Nf3 *'
+    g,p=next(parse(raw));store(g,p,"lichess","fixture")
+    enriched='[White "A"]\n[Black "B"]\n[TimeControl "300+5"]\n\n1. e4 {[%clk 0:04:58] [%emt 0:00:07]} e5 2. Nf3 {[%clk 0:04:53]} *'
+    g,p=next(parse(enriched));assert not store(g,p,"lichess","fixture")
+    with connect() as c:
+        assert "original" in c.execute("SELECT pgn FROM games WHERE id=1").fetchone()[0]
+        c.execute("UPDATE moves SET clock=NULL WHERE game_id=1")
+    moves=detail(1)["moves"]
+    assert moves[0]["clock"]==298 and moves[0]["elapsed_seconds"]==7
+    assert moves[2]["clock"]==293 and moves[2]["elapsed_seconds"]==10
