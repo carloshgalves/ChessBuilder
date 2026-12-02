@@ -3,6 +3,7 @@ type Move=ReplayMove&{phase?:string,uci:string,analysis?:{best:{pv:string[]},pla
 type Summary={accuracy:number|null,acpl:number|null,expected_score_loss:number|null,analysed:number}
 // Provisional KTK index: anchored to recorded rating when available, not a FIDE or Chess.com rating.
 export function performanceRating(accuracy:number|null,n:number,total:number,anchor:number|null|undefined,min=5){if(accuracy==null||n<min||!total||n/total<.8)return null;const base=anchor!=null&&anchor>0?anchor:1600;const expected=Math.max(55,Math.min(95,75+(base-1600)/80));const delta=40*(accuracy-expected);return Math.round(Math.max(100,Math.min(3200,base+delta*n/(n+5)))/25)*25}
+export function overallPerformance(moves:Move[],color:'white'|'black',summary:Summary,anchor:number|null|undefined){const rows=moves.filter(m=>m.color===color);const evaluated=rows.filter(m=>m.metrics&&m.analysis&&Number.isFinite(m.metrics.accuracy));const accuracy=summary.accuracy??(evaluated.length?evaluated.reduce((a,m)=>a+m.metrics!.accuracy,0)/evaluated.length:null);return performanceRating(accuracy,evaluated.length,rows.length,anchor)}
 const fmt=(n:number|null|undefined)=>n==null?'—':n.toFixed(1)
 export function reportFor(moves:Move[],color:'white'|'black'){
  const all=moves.filter(m=>m.color===color),evaluated=all.filter(m=>m.metrics&&m.analysis)
@@ -13,10 +14,10 @@ export function reportFor(moves:Move[],color:'white'|'black'){
 }
 export default function ReviewReport({moves,metrics,ratings}:{moves:Move[],metrics:{white:Summary,black:Summary},ratings?:{white:number|null,black:number|null}}){
  const w=reportFor(moves,'white'),b=reportFor(moves,'black')
- const estimate=(r:ReturnType<typeof reportFor>,color:'white'|'black',key?:'opening'|'middlegame'|'endgame')=>key?performanceRating(r.phases[key].accuracy,r.phases[key].n,r.phases[key].total,ratings?.[color],3):performanceRating(metrics[color].accuracy,r.analysed,r.total,ratings?.[color]);
+ const estimate=(r:ReturnType<typeof reportFor>,color:'white'|'black',key?:'opening'|'middlegame'|'endgame')=>key?performanceRating(r.phases[key].accuracy,r.phases[key].n,r.phases[key].total,ratings?.[color],3):overallPerformance(moves,color,metrics[color],ratings?.[color]);
  const ratingText=(value:number|null)=>value==null?'—':String(value)
  return <div className="panel game-report"><h2>Relatório da partida</h2><table><thead><tr><th>Indicador</th><th>Brancas</th><th>Pretas</th></tr></thead><tbody>
- <tr><th>Rating de desempenho estimado</th><td><strong>{ratingText(estimate(w,'white'))}</strong></td><td><strong>{ratingText(estimate(b,'black'))}</strong></td></tr><tr><th>Precisão KTK</th><td>{metrics.white.accuracy==null?'—':fmt(metrics.white.accuracy)+'%'}</td><td>{metrics.black.accuracy==null?'—':fmt(metrics.black.accuracy)+'%'}</td></tr>
+ <tr><th>Rating de desempenho da partida inteira</th><td><strong>{ratingText(estimate(w,'white'))}</strong></td><td><strong>{ratingText(estimate(b,'black'))}</strong></td></tr><tr><th>Precisão KTK</th><td>{metrics.white.accuracy==null?'—':fmt(metrics.white.accuracy)+'%'}</td><td>{metrics.black.accuracy==null?'—':fmt(metrics.black.accuracy)+'%'}</td></tr>
  <tr><th>Perda média (cp)</th><td>{fmt(metrics.white.acpl)}</td><td>{fmt(metrics.black.acpl)}</td></tr>
  <tr><th>Lances avaliados</th><td>{w.analysed}/{w.total}</td><td>{b.analysed}/{b.total}</td></tr>
  {([['best','Melhor lance do motor'],['good','Bom'],['inaccuracy','Imprecisão'],['mistake','Erro'],['blunder','Erro grave']] as const).map(([k,l])=><tr key={k}><th>{l}</th><td>{w.analysed?w.counts[k]:'—'}</td><td>{b.analysed?b.counts[k]:'—'}</td></tr>)}
