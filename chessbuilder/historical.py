@@ -7,7 +7,7 @@ from typing import Literal
 from pydantic import BaseModel,Field
 from chessbuilder.db import connect
 from chessbuilder.historical_metadata import ensure_metadata,category_clause
-from chessbuilder.importer import parse,store
+from chessbuilder.importer import is_daily,parse,store
 from chessbuilder.training import insert_item,digest,verified_solutions
 from chessbuilder.review import select_job,get_analyses
 
@@ -95,7 +95,9 @@ def ingest(body,stop=None):
             interrupted=True;break
         try:
             if not game.variations:raise ValueError("Partida sem lances")
-            h=game.headers;identity=digest([game.board().fen(),h.get("White","").casefold(),h.get("Black","").casefold(),h.get("Result"),[m.uci() for m in game.mainline_moves()]])
+            h=game.headers
+            if is_daily(control=h.get("TimeControl"),event=h.get("Event")):continue
+            identity=digest([game.board().fen(),h.get("White","").casefold(),h.get("Black","").casefold(),h.get("Result"),[m.uci() for m in game.mainline_moves()]])
             store(game,raw,"historical",identity)
             with connect() as c:
                 gid=c.execute("SELECT id FROM games WHERE source='historical' AND external_id=?",(identity,)).fetchone()[0]
