@@ -72,7 +72,7 @@ def tags(h):
     return (field(h,"Round"),field(h,"WhiteTeam"),field(h,"BlackTeam"),
             field(h,"WhiteFideId","WhiteFIDEId"),field(h,"BlackFideId","BlackFIDEId"))
 
-def ingest(key,pgn,stop=None):
+def ingest(key,pgn,stop=None,facts_only=False):
     e=entry(key);accepted=rejected=0
     with connect() as c:
         initialize(c)
@@ -89,6 +89,15 @@ def ingest(key,pgn,stop=None):
             # Preserve existing library IDs; retain the event-specific header separately.
             # Empty forfeits cannot share identities across rounds.
             if not game.variations:identity=digest([key,h.get("Round"),h["White"],h["Black"],h["Result"]])
+            if facts_only:
+                # Distribute factual moves/metadata only, not source commentary or variations.
+                for node in game.mainline():
+                    clock=node.clock();elapsed=node.emt()
+                    node.comment="";node.starting_comment="";node.nags.clear()
+                    if clock is not None:node.set_clock(clock)
+                    if elapsed is not None:node.set_emt(elapsed)
+                game.comment=""
+                raw=game.accept(chess.pgn.StringExporter(headers=True,variations=False,comments=True))
             store(game,raw,"historical",identity)
             with connect() as c:
                 row=c.execute("SELECT id FROM games WHERE source='historical' AND external_id=?",(identity,)).fetchone()
