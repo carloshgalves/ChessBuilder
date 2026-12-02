@@ -11,6 +11,8 @@ from chessbuilder.importer import parse,store,is_daily
 from chessbuilder.training import digest
 import chess.pgn
 import io
+import json
+from chessbuilder.chess_results import client as cr_client,get_page,event_url,number,normalized
 
 router=APIRouter(prefix="/api/events")
 PGN="https://www.pgnmentor.com/events/"
@@ -33,11 +35,15 @@ for section,suffix,label in (("open","","Aberta"),("women","w","Feminina")):
     for year in (2022,2024,2026):
         register("Olympiad"+str(year)+suffix,"olympiad","Olimpíada "+str(year)+" · "+label,year,TWIC+"olym"+suffix+str(year)[-2:]+".pgn",section,"team",4)
 
+CR_IDS={"Olympiad2022":653631,"Olympiad2022w":653632,"Olympiad2024":967173,"Olympiad2024w":967172,"Olympiad2026":1469895,"Olympiad2026w":1469896}
+for k,tid in CR_IDS.items():CATALOG[k]["results_url"]=event_url(tid,art=0)
+
 SCHEMA="""
 CREATE TABLE IF NOT EXISTS event_records(
  event_key TEXT NOT NULL,game_id INTEGER NOT NULL REFERENCES games(id) ON DELETE CASCADE,
  round_label TEXT,white_team TEXT,black_team TEXT,white_fide TEXT,black_fide TEXT,
  PRIMARY KEY(event_key,game_id));
+CREATE TABLE IF NOT EXISTS event_official(event_key TEXT PRIMARY KEY,payload TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS event_imports(
  event_key TEXT PRIMARY KEY,status TEXT NOT NULL,accepted INTEGER NOT NULL DEFAULT 0,
  rejected INTEGER NOT NULL DEFAULT 0,error TEXT);
@@ -128,6 +134,44 @@ def metrics(records):
                 rating_delta_k1=round(sum(r[0]-1/(1+10**((r[2]-r[1])/400)) for r in rated),3) if rated else None,
                 average_rating=round(sum(r[1] for r in rated)/len(rated)) if rated else None)
 
+def parse_team_ranking(page):
+    # Read raw headers to distinguish +, = and - (the generic key() drops punctuation).
+    for table in page.tables:
+        for i,header in enumerate(table):
+            cols=[x.strip().lower().rstrip(".") for x in header]
+            required=("rk","team","fed","games","tb1","tb3")
+            if not all(k in cols for k in required):continue
+            out=[]
+            for row in table[i+1:]:
+                if len(row)<len(cols):continue
+                d=dict(zip(cols,row));rank=number(d["rk"],True)
+                if not isinstance(rank,int) or not d["team"]:continue
+                out.append(dict(rank=rank,name=d["team"],federation=d["fed"],matches=number(d["games"]),match_points=number(d["tb1"]),board_points=number(d["tb3"]),tie_break=number(d.get("tb2")),wins=number(d.get("+")),draws=number(d.get("=")),losses=number(d.get("-"))))
+            if out and len({x["rank"] for x in out})==len(out):return out
+    raise ValueError("Classificação oficial não reconhecida")
+
+def official_ranking(key):
+    if key not in CR_IDS:return []
+    with cr_client() as client:
+        page=get_page(client,event_url(CR_IDS[key],art=0,zeilen=99999))
+    return parse_team_ranking(page)
+
+def reconcile_teams(summary,official):
+    if not official:return summary
+    by_name={normalized(t["name"]):t for t in summary["teams"]}
+    for o in official:
+        t=by_name.get(normalized(o["name"]))
+        if t is None:
+            # Only use federation codes if exactly one team has that federation.
+            if sum(x["federation"]==o["federation"] for x in official)==1:
+                t=by_name.get(normalized(o["federation"]))
+        if t is None:
+            t=dict(name=o["name"],**metrics([]),matches=0,complete_matches=0,match_wins=0,match_draws=0,match_losses=0,match_points=0)
+            summary["teams"].append(t)
+        t["official"]=o
+    summary["teams"].sort(key=lambda t:(t.get("official",{}).get("rank",9999),-t["match_points"],-t["points"],t["name"]))
+    return summary
+
 def summarize(e,rows):
     people=defaultdict(list);team_records=defaultdict(list);groups=defaultdict(list);rosters=defaultdict(set)
     names={};unassigned=0
@@ -188,7 +232,9 @@ def detail(key:str):
     with connect() as c:
         initialize(c);rows=get_rows(c,key)
         state=c.execute("SELECT * FROM event_imports WHERE event_key=?",(key,)).fetchone()
-    return dict(event=e,games=rows,**summarize(e,rows),import_status=dict(state) if state else None)
+        official=c.execute("SELECT payload FROM event_official WHERE event_key=?",(key,)).fetchone()
+    summary=reconcile_teams(summarize(e,rows),json.loads(official[0]) if official else [])
+    return dict(event=e,games=rows,**summary,official_loaded=bool(official),import_status=dict(state) if state else None)
 
 LOCK=threading.Lock()
 @router.post("/{key}/download")
@@ -209,9 +255,15 @@ def download(key:str):
         except UnicodeDecodeError:pgn=data.decode("latin-1")
         accepted,rejected=ingest(key,pgn)
         if not accepted:raise ValueError("Nenhuma partida válida")
-        with connect() as c:c.execute("UPDATE event_imports SET status=?,accepted=?,rejected=?,error=NULL WHERE event_key=?",("warnings" if rejected else "ready",accepted,rejected,key))
+        warning=None
+        if key in CR_IDS:
+            try:
+                official=official_ranking(key)
+                with connect() as c:c.execute("INSERT OR REPLACE INTO event_official VALUES(?,?)",(key,json.dumps(official,ensure_ascii=False)))
+            except (httpx.HTTPError,ValueError) as exc:warning="Classificação oficial indisponível: "+str(exc)[:300]
+        with connect() as c:c.execute("UPDATE event_imports SET status=?,accepted=?,rejected=?,error=? WHERE event_key=?",("warnings" if rejected or warning else "ready",accepted,rejected,warning,key))
         return {"accepted":accepted,"rejected":rejected}
-    except (httpx.HTTPError,ValueError) as exc:
+    except Exception as exc:
         with connect() as c:c.execute("UPDATE event_imports SET status='failed',error=? WHERE event_key=?",(str(exc)[:500],key))
         raise HTTPException(502,"Falha ao obter edição: "+str(exc)) from exc
     finally:LOCK.release()
