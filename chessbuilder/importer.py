@@ -96,6 +96,31 @@ def restore_empty_games():
             write_moves(c,gid,game);restored+=1
     return restored
 
+def enrich_timing(conn,gid,incoming,control):
+    """On repeated imports, fill missing clock annotations only for identical histories."""
+    saved=conn.execute("SELECT pgn,initial_fen,time_control FROM games WHERE id=?",(gid,)).fetchone()
+    rows=conn.execute("SELECT ply,uci,clock FROM moves WHERE game_id=? ORDER BY ply",(gid,)).fetchall()
+    nodes=list(incoming.mainline())
+    if incoming.board().fen()!=saved["initial_fen"] or [n.move.uci() for n in nodes]!=[m["uci"] for m in rows]:return
+    if not any(n.clock() is not None or n.emt() is not None for n in nodes):return
+    old=chess.pgn.read_game(io.StringIO(saved["pgn"]))
+    if not old or old.errors or old.board().fen()!=saved["initial_fen"]:return
+    prior=list(old.mainline())
+    if [n.move.uci() for n in prior]!=[m["uci"] for m in rows]:return
+    changed=False
+    for row,n,p in zip(rows,nodes,prior):
+        clock=p.clock()
+        if clock is None and n.clock() is not None:
+            clock=n.clock();p.set_clock(clock);changed=True
+        if row["clock"] is None and clock is not None:
+            conn.execute("UPDATE moves SET clock=? WHERE game_id=? AND ply=?",(clock,gid,row["ply"]))
+        if p.emt() is None and n.emt() is not None:p.set_emt(n.emt());changed=True
+    if control and not saved["time_control"]:
+        conn.execute("UPDATE games SET time_control=? WHERE id=?",(control,gid))
+        old.headers["TimeControl"]=control;changed=True
+    if changed:
+        conn.execute("UPDATE games SET pgn=? WHERE id=?",(old.accept(chess.pgn.StringExporter(headers=True,variations=True,comments=True)),gid))
+
 def store(game,raw,source="pgn",external_id=None,account=None,username=None,meta=None):
     if game.errors:
         raise ValueError("PGN inválido: "+str(game.errors[0]))
@@ -119,6 +144,8 @@ def store(game,raw,source="pgn",external_id=None,account=None,username=None,meta
             if game.variations and existing["initial_fen"]==initial and existing["white"].casefold()==white.casefold() and existing["black"].casefold()==black.casefold() and not conn.execute("SELECT 1 FROM moves WHERE game_id=?",(existing["id"],)).fetchone():
                 write_moves(conn,existing["id"],game)
                 conn.execute("UPDATE games SET pgn=? WHERE id=?",(raw,existing["id"]))
+            if existing["initial_fen"]==initial and existing["white"].casefold()==white.casefold() and existing["black"].casefold()==black.casefold():
+                enrich_timing(conn,existing["id"],game,control)
             if existing["player_color"] is None and color is not None:
                 conn.execute("UPDATE games SET player_color=?,account_id=COALESCE(account_id,?) WHERE id=?",(color,account,existing["id"]))
             return False
