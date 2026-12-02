@@ -109,3 +109,6 @@ app.include_router(my_profile_router)
 
 from chessbuilder.auto_sync import router as auto_sync_router
 app.include_router(auto_sync_router)
+
+from chessbuilder.events import router as events_router
+app.include_router(events_router)
