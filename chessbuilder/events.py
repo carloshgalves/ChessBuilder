@@ -13,6 +13,7 @@ import chess.pgn
 import io
 import json
 import hashlib
+from chessbuilder.event_federations import country,explicit_federation,fetch_roster,roster_lookup,roster_url
 from chessbuilder.db import db_path
 from chessbuilder.chess_results import client as cr_client,get_page,event_url,number,normalized
 
@@ -45,6 +46,8 @@ CREATE TABLE IF NOT EXISTS event_records(
  event_key TEXT NOT NULL,game_id INTEGER NOT NULL REFERENCES games(id) ON DELETE CASCADE,
  round_label TEXT,white_team TEXT,black_team TEXT,white_fide TEXT,black_fide TEXT,
  PRIMARY KEY(event_key,game_id));
+CREATE TABLE IF NOT EXISTS event_game_federations(event_key TEXT NOT NULL,game_id INTEGER NOT NULL REFERENCES games(id) ON DELETE CASCADE,white_country TEXT,black_country TEXT,PRIMARY KEY(event_key,game_id));
+CREATE TABLE IF NOT EXISTS event_rosters(event_key TEXT PRIMARY KEY,payload TEXT NOT NULL,source TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS event_official(event_key TEXT PRIMARY KEY,payload TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS event_publications(event_key TEXT PRIMARY KEY, game_count INTEGER NOT NULL, round_count INTEGER NOT NULL, source_hash TEXT, coverage TEXT NOT NULL, version INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS event_imports(
@@ -93,6 +96,7 @@ def ingest(key,pgn,stop=None):
                 gid=row[0]
                 c.execute("INSERT OR IGNORE INTO historical_entries VALUES(?,?,?,?)",(cid,gid,h.get("Event"),h.get("Round")))
                 c.execute("INSERT OR REPLACE INTO event_records VALUES(?,?,?,?,?,?,?)",(key,gid,*tags(h)))
+                c.execute("INSERT OR REPLACE INTO event_game_federations VALUES(?,?,?,?)",(key,gid,explicit_federation(h,"white"),explicit_federation(h,"black")))
             accepted+=1
         except (ValueError,TypeError,KeyError):rejected+=1
     return accepted,rejected
@@ -100,17 +104,27 @@ def ingest(key,pgn,stop=None):
 def get_rows(c,key):
     e=entry(key)
     rows=c.execute("""SELECT g.id,g.white,g.black,g.white_rating,g.black_rating,g.result,g.played_at,g.opening,
-      g.pgn,h.round AS historical_round,er.round_label,er.white_team,er.black_team,er.white_fide,er.black_fide,
+      g.pgn,h.round AS historical_round,er.round_label,er.white_team,er.black_team,er.white_fide,er.black_fide,ef.white_country,ef.black_country,
       EXISTS(SELECT 1 FROM moves m WHERE m.game_id=g.id) AS playable
       FROM historical_corpora hc JOIN historical_entries h ON h.corpus_id=hc.id JOIN games g ON g.id=h.game_id
       LEFT JOIN event_records er ON er.event_key=? AND er.game_id=g.id
+      LEFT JOIN event_game_federations ef ON ef.event_key=er.event_key AND ef.game_id=g.id
       WHERE hc.edition=? AND hc.provenance=? ORDER BY g.played_at,g.id""",(key,key,e["url"])).fetchall()
+    roster=c.execute("SELECT payload FROM event_rosters WHERE event_key=?",(key,)).fetchone()
+    lookup=roster_lookup(json.loads(roster[0]) if roster else [])
     out=[]
     for row in rows:
         d=dict(row)
-        if not d["round_label"]:
+        if not d["round_label"] or not d["white_country"] or not d["black_country"]:
             h=chess.pgn.read_headers(io.StringIO(d["pgn"])) or {}
-            d.update(zip(("round_label","white_team","black_team","white_fide","black_fide"),tags(h)))
+            for tag,value in zip(("round_label","white_team","black_team","white_fide","black_fide"),tags(h)):
+                if not d[tag]:d[tag]=value
+            for color in ("white","black"):
+                if not d[color+"_country"]:d[color+"_country"]=explicit_federation(h,color)
+        for color in ("white","black"):
+            col=color+"_country"
+            if e["format"]=="team" and d[color+"_team"]:d[col]=country(d[color+"_team"])
+            elif not d[col]:d[col]=lookup(d[color],d[color+"_fide"])
         d["round_label"]=d["round_label"] or d["historical_round"] or "?"
         del d["pgn"];del d["historical_round"]
         out.append(d)
@@ -174,18 +188,23 @@ def reconcile_teams(summary,official):
             t=dict(name=o["name"],**metrics([]),matches=0,complete_matches=0,match_wins=0,match_draws=0,match_losses=0,match_points=0)
             summary["teams"].append(t)
         t["official"]=o
+    official_by_team={t["name"]:t["official"] for t in summary["teams"] if t.get("official")}
+    for p in summary["players"]:
+        o=official_by_team.get(p["team"])
+        if o:p["country"]=country(o["name"]) if not o.get("federation") else country(o["federation"])
     summary["teams"].sort(key=lambda t:(t.get("official",{}).get("rank",9999),-t["match_points"],-t["points"],t["name"]))
     return summary
 
 def summarize(e,rows):
     people=defaultdict(list);team_records=defaultdict(list);groups=defaultdict(list);rosters=defaultdict(set)
-    names={};unassigned=0
+    names={};countries=defaultdict(set);unassigned=0
     for g in rows:
         s=score(g["result"])
         if s is None:continue
         for color,other,p in (("white","black",s),("black","white",1-s)):
             name=g[color];pid=g.get(color+"_fide") or name.casefold();team=g.get(color+"_team")
             names[pid]=name
+            if g.get(color+"_country"):countries[(team if e["format"]=="team" else None,pid)].add(g[color+"_country"])
             record=(p,g[color+"_rating"],g[other+"_rating"],g["playable"])
             people[(team if e["format"]=="team" else None,pid)].append(record)
             if team and e["format"]=="team":
@@ -211,7 +230,7 @@ def summarize(e,rows):
         matches.append(dict(round=rd,a=a,b=b,score_a=points,score_b=n-points,games=n,complete=complete,
                             leader=a if points>n-points else b if points<n-points else None,game_ids=[g["id"] for g in games]))
     matches.sort(key=lambda m:(m["round"] if m["round"] is not None else 9999,m["a"],m["b"]))
-    players=[dict(name=names[pid],id=pid,team=team,**metrics(recs)) for (team,pid),recs in people.items()]
+    players=[dict(name=names[pid],id=pid,team=team,country=next(iter(countries[(team,pid)])) if len(countries[(team,pid)])==1 else None,**metrics(recs)) for (team,pid),recs in people.items()]
     players.sort(key=lambda p:(-p["points"],p["name"]))
     teams=[]
     for team,recs in team_records.items():
@@ -301,6 +320,15 @@ def detail(key:str):
         official=c.execute("SELECT payload FROM event_official WHERE event_key=?",(key,)).fetchone()
     summary=reconcile_teams(summarize(e,rows),json.loads(official[0]) if official else [])
     return dict(event=e,games=rows,**summary,official_loaded=bool(official),import_status=dict(state) if state else None,publication=p,expected_rounds=EXPECTED_ROUNDS.get(key))
+
+def prepare_roster(key):
+    e=entry(key)
+    if e["kind"]!="cup":return
+    with connect() as c:
+        initialize(c)
+        if c.execute("SELECT 1 FROM event_rosters WHERE event_key=?",(key,)).fetchone():return
+    rows=fetch_roster(e["year"])
+    with connect() as c:c.execute("INSERT OR REPLACE INTO event_rosters VALUES(?,?,?)",(key,json.dumps(rows,ensure_ascii=False),roster_url(e["year"])))
 
 LOCK=threading.Lock()
 def cache_path(key):
