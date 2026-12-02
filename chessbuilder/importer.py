@@ -3,6 +3,7 @@ import io
 import json
 import re
 import time
+import threading
 from datetime import datetime, timezone
 from urllib.parse import quote, unquote, urlparse, urljoin
 
@@ -38,6 +39,12 @@ def speed(control):
     seconds=int(m[1])+40*int(m[2] or 0)
     return "bullet" if seconds<180 else "blitz" if seconds<600 else "rapid" if seconds<3600 else "classical"
 
+def is_daily(speed_value=None,control=None,event=None):
+    if str(speed_value or "").strip().lower() in {"daily","correspondence","postal","diaria","diária"}:return True
+    # Explicit per-move correspondence time control, not multi-stage OTB.
+    if re.fullmatch(r"1/[0-9]+",control or "") and int(control.split("/")[1])>=86400:return True
+    return bool(re.search(r"\b(?:daily chess|correspondence(?: chess)?|postal chess|xadrez por correspond[eê]ncia)\b",event or "",re.I))
+
 def context_key(board):
     raw=board.root().fen(en_passant="fen")+"|"+" ".join(m.uci() for m in board.move_stack)
     return hashlib.sha256(raw.encode()).hexdigest()
@@ -63,7 +70,7 @@ def opening_name(value):
 def link_account(conn,gid,account,color):
     if account is not None:
         conn.execute("""INSERT INTO game_accounts(game_id,account_id,player_color) VALUES(?,?,?)
-            ON CONFLICT(game_id,account_id) DO UPDATE SET player_color=COALESCE(game_accounts.player_color,excluded.player_color)""",(gid,account,color))
+            ON CONFLICT(game_id,account_id) DO UPDATE SET player_color=excluded.player_color WHERE game_accounts.player_color IS NULL AND excluded.player_color IS NOT NULL""",(gid,account,color))
 
 def write_moves(conn,game_id,game):
     board=game.board()
@@ -128,6 +135,7 @@ def store(game,raw,source="pgn",external_id=None,account=None,username=None,meta
         raise ValueError("Variante não suportada")
     meta=meta or {}
     h=game.headers
+    if is_daily(meta.get("speed"),h.get("TimeControl"),h.get("Event")):return False
     board=game.board()
     if not board.is_valid():
         raise ValueError("Posição inicial inválida")
@@ -200,18 +208,25 @@ def request(client,url,**kw):
             time.sleep(2**i)
     raise RuntimeError("Falha na requisição")
 
+SYNC_LOCK=threading.Lock()
+
 def sync(source,username,client):
+    with SYNC_LOCK:return sync_unlocked(source,username,client)
+
+def sync_unlocked(source,username,client):
     if source=="chess.com":
         username=username.lower()
     account=account_id(source,username)
-    added=skipped=0
+    added=skipped=excluded=0
     errors=[]
     def ingest(raw,external,meta):
-        nonlocal added,skipped
+        nonlocal added,skipped,excluded
         try:
             parsed=list(parse(raw))
             if len(parsed)!=1: raise ValueError("Esperada uma partida")
             g,p=parsed[0]
+            if is_daily(meta.get("speed"),g.headers.get("TimeControl"),g.headers.get("Event")):excluded+=1;return
+            if g.headers.get("Result") not in ("1-0","0-1","1/2-1/2"):return
             if store(g,p,source,external,account["id"],username,meta): added+=1
             else: skipped+=1
         except (ValueError,TypeError,KeyError,AttributeError) as exc:
@@ -219,23 +234,27 @@ def sync(source,username,client):
     if source=="chess.com":
         urls=request(client,"https://api.chess.com/pub/player/"+quote(username,safe="")+"/games/archives").json()["archives"]
         completed=set(json.loads(account["cursor"] or "[]"))
-        current=datetime.now(timezone.utc).strftime("%Y/%m")
+        today=datetime.now(timezone.utc)
+        current=today.strftime("%Y/%m")
+        from datetime import timedelta
+        previous=(today.replace(day=1)-timedelta(days=1)).strftime("%Y/%m")
         for url in reversed(urls):
             parsed_url=urlparse(url)
             if parsed_url.scheme!="https" or parsed_url.hostname!="api.chess.com": raise ValueError("Arquivo externo inválido")
-            if url in completed and not url.endswith(current): continue
+            if url in completed and not (url.endswith(current) or (today.day<=2 and url.endswith(previous))): continue
             before=len(errors)
             for item in reversed(request(client,url).json()["games"]):
                 if item.get("rules") not in (None,"chess"): continue
+                if is_daily(item.get("time_class"),item.get("time_control")):excluded+=1;continue
                 if not item.get("pgn") or not item.get("url"):
                     errors.append({"id":item.get("url"),"error":"Partida sem PGN ou identificador"})
                     continue
                 ingest(item["pgn"],item["url"],{"played_at":iso(item.get("end_time")),"speed":item.get("time_class"),"opening":item.get("eco"),"termination":(item.get("white",{}).get("result") if item.get("white",{}).get("result")!="win" else item.get("black",{}).get("result"))})
             if len(errors)==before and not url.endswith(current): completed.add(url)
-            with connect() as c: c.execute("UPDATE accounts SET cursor=? WHERE id=?",(json.dumps(sorted(completed)),account["id"]))
+            with connect() as c: c.execute("UPDATE accounts SET cursor=? WHERE id=? AND cursor IS NOT ?",(json.dumps(sorted(completed)),account["id"],json.dumps(sorted(completed))))
     else:
-        params={"pgnInJson":"true","clocks":"true","opening":"true","sort":"dateDesc"}
-        if account["cursor"]: params["since"]=max(0,int(account["cursor"])-86400000)
+        params={"pgnInJson":"true","clocks":"true","opening":"true","sort":"dateDesc","finished":"true","ongoing":"false","perfType":"ultraBullet,bullet,blitz,rapid,classical"}
+        if account["cursor"]: params["since"]=max(0,int(account["cursor"])-172800000)
         url="https://lichess.org/api/games/user/"+quote(username,safe="")
         latest=int(account["cursor"] or 0)
         for attempt in range(4):
@@ -251,6 +270,8 @@ def sync(source,username,client):
                                 item=json.loads(line)
                                 if item.get("variant")!="standard": continue
                                 ts=item.get("createdAt")
+                                if is_daily(item.get("speed"),event=item.get("perf")):excluded+=1;latest=max(latest,ts or 0);continue
+                                if item.get("status") in ("created","started","aborted","noStart"):continue
                                 ingest(item["pgn"],item["id"],{"played_at":iso(ts/1000) if ts is not None else None,"speed":item.get("speed"),"opening":(item.get("opening") or {}).get("name"),"termination":item.get("status")})
                                 latest=max(latest,ts or 0)
                             except (ValueError,TypeError,KeyError,AttributeError) as exc:
@@ -261,8 +282,8 @@ def sync(source,username,client):
                 if attempt==3: raise
                 time.sleep(2**attempt)
         if not errors:
-            with connect() as c: c.execute("UPDATE accounts SET cursor=? WHERE id=?",(str(latest),account["id"]))
-    return {"added":added,"skipped":skipped,"errors":errors}
+            with connect() as c: c.execute("UPDATE accounts SET cursor=? WHERE id=? AND cursor IS NOT ?",(str(latest),account["id"],str(latest)))
+    return {"added":added,"skipped":skipped,"excluded":excluded,"errors":errors}
 
 class SyncRequest(BaseModel):
     source:str
@@ -284,16 +305,17 @@ def sync_endpoint(body:SyncRequest):
 
 @router.post("/import/pgn")
 def import_pgn(body:PGNRequest):
-    added=skipped=0
+    added=skipped=excluded=0
     errors=[]
     for i,(game,raw) in enumerate(parse(body.pgn),1):
         try:
+            if is_daily(control=game.headers.get("TimeControl"),event=game.headers.get("Event")):excluded+=1;continue
             if store(game,raw,username=body.username): added+=1
             else: skipped+=1
         except ValueError as exc:
             errors.append({"game":i,"error":str(exc)})
-    if not added and not skipped and not errors: errors.append({"error":"Nenhuma partida encontrada"})
-    return {"added":added,"skipped":skipped,"errors":errors}
+    if not added and not skipped and not excluded and not errors: errors.append({"error":"Nenhuma partida encontrada"})
+    return {"added":added,"skipped":skipped,"excluded":excluded,"errors":errors}
 
 @router.get("/accounts")
 def accounts():
