@@ -1,0 +1,8 @@
+{
+  "key": "WorldCup2025",
+  "games": 667,
+  "rejected": 0,
+  "source": "https://theweekinchess.com/assets/files/pgn/wcup25.pgn",
+  "source_sha256": "fcf2883225ad4051fddfb69d3eec501d5642c3719175715bcabc0a2e255f25f3",
+  "sha256": "601c6c8e61b36a0e0d4ebfefc758a634fe4e79e2e874e544defa02b44ae61b25"
+}
