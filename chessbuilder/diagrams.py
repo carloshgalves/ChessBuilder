@@ -16,6 +16,7 @@ from fastapi.responses import Response
 from pydantic import BaseModel,Field,model_validator
 from chessbuilder.books import folder,material,candidate
 from chessbuilder.db import connect
+from chessbuilder.diagram_constraints import reconstruct_labels
 
 router=APIRouter(prefix="/api/diagrams")
 VERSION="template-v1"
@@ -69,10 +70,38 @@ def render(mid,page):
         finally:pg.close()
     finally:doc.close()
 
+def refine_grid(image,crop):
+    """Small grid alignment search based on alternating corner backgrounds."""
+    _,_,np=dependencies()
+    arr=np.asarray(image,dtype=np.float32);x,y,r,b=crop
+    cw,ch=r-x,b-y
+    if min(cw,ch)<160:return crop
+    # Use corner interiors to avoid pieces and ignore fine printed hatching.
+    step=max(1,round(min(cw,ch)/160))
+    shifts=(-2*step,-step,0,step,2*step)
+    rows,cols=np.indices((8,8));mask=(rows+cols)%2==0
+    best=crop;best_score=-float("inf")
+    for dx in shifts:
+        for dy in shifts:
+            for inset in (-step,0,step,2*step):
+                a,d,e,g=x+dx+inset,y+dy+inset,r+dx-inset,b+dy-inset
+                if a<0 or d<0 or e>arr.shape[1] or g>arr.shape[0]:continue
+                sx,sy=(e-a)/8,(g-d)/8
+                samples=[]
+                for fx,fy in ((.13,.13),(.87,.13),(.13,.87),(.87,.87)):
+                    xx=np.clip(np.rint(a+(cols+fx)*sx).astype(int),0,arr.shape[1]-1)
+                    yy=np.clip(np.rint(d+(rows+fy)*sy).astype(int),0,arr.shape[0]-1)
+                    samples.append(arr[yy,xx])
+                vals=np.median(samples,axis=0)
+                score=abs(vals[mask].mean()-vals[~mask].mean())-.5*(vals[mask].std()+vals[~mask].std())-.4*(abs(dx)+abs(dy)+abs(inset))
+                if score>best_score:best_score=score;best=(a,d,e,g)
+    return best
+
 def extract_cells(image,region):
     _,Image,np=dependencies()
     w,h=image.size
     crop=(round(region.x*w),round(region.y*h),round((region.x+region.width)*w),round((region.y+region.height)*h))
+    crop=refine_grid(image,crop)
     cropped=image.crop(crop)
     cw,ch=cropped.size
     if min(cw,ch)<160 or not .85<=cw/ch<=1.15:raise HTTPException(422,"Selecione o quadrado interno de 8×8 casas (mínimo 160 pixels)")
@@ -105,6 +134,9 @@ def features(pixels):
     border=np.concatenate([arr[:,:3,:].reshape(len(arr),-1),arr[:,-3:,:].reshape(len(arr),-1),arr[:,:,:3].reshape(len(arr),-1),arr[:,:,-3:].reshape(len(arr),-1)],axis=1)
     bg=np.median(border,axis=1)[:,None,None]
     residual=arr-bg
+    # Suppress fine halftone / hatch patterns without destroying solid outlines.
+    smooth=(residual[:,1:-1,1:-1]*4+residual[:,:-2,1:-1]+residual[:,2:,1:-1]+residual[:,1:-1,:-2]+residual[:,1:-1,2:])/8
+    residual=residual.copy();residual[:,1:-1,1:-1]=smooth
     # Signed foreground preserves light/dark piece interiors; edges encode silhouette.
     dx=np.diff(arr,axis=2,append=arr[:,:,-1:]);dy=np.diff(arr,axis=1,append=arr[:,-1:,:])
     edge=np.sqrt(dx*dx+dy*dy)
@@ -130,6 +162,15 @@ def classify(cells,templates,orientation,turn,preview=False):
             for t,d in zip(group,errors):
                 label=t["piece"];cost=float(d)+(0 if t.get("calibrated") else .001 if has_calibrated else 0)
                 distances[label]=min(cost,distances.get(label,float("inf")))
+        # Empty squares must not win merely by matching the gray background.
+        if "." in distances and len(distances)>1:
+            img=np.asarray(cell).reshape(SIZE,SIZE)
+            center=img[5:-5,5:-5]
+            # Compare central dark ink against the border, allowing textured squares.
+            border=np.concatenate([img[:4,:].ravel(),img[-4:,:].ravel(),img[:,:4].ravel(),img[:,-4:].ravel()])
+            threshold=float(np.median(border))-.22
+            excess=float(np.mean(center<threshold)-np.mean(border<threshold))
+            if excess>.12:distances["."]+=min(.012,excess*.025)
         ranked=sorted(distances.items(),key=lambda p:(p[1],p[0]))
         best,error=ranked[0] if ranked else (".",1)
         margin=ranked[1][1]-error if len(ranked)>1 else 0
@@ -137,7 +178,18 @@ def classify(cells,templates,orientation,turn,preview=False):
         name=chess.square_name(sq)
         if (accepted or preview) and best!=".":board.set_piece_at(sq,chess.Piece.from_symbol(best))
         if not accepted:uncertain.append(name)
-        matches.append({"square":name,"piece":best if accepted else None,"guess":best,"error":round(error,5),"margin":round(margin,5),"alternatives":[{"piece":k,"error":round(v,5)} for k,v in ranked[:3]]})
+        matches.append({"square":name,"piece":best if accepted else None,"guess":best,"error":round(error,5),"margin":round(margin,5),"alternatives":[{"piece":k,"error":round(v,5)} for k,v in ranked[:3]],"all_alternatives":[{"piece":k,"error":v} for k,v in ranked]})
+    repairs=[]
+    if preview:
+        labels=reconstruct_labels(matches,turn)
+        if labels is not None:
+            for m in matches:
+                sq=chess.parse_square(m["square"]);new=labels[sq]
+                if new!=m["guess"]:
+                    repairs.append({"square":m["square"],"from":m["guess"],"to":new})
+                    m["guess"]=new;m["piece"]=None;uncertain.append(m["square"])
+                    board.set_piece_at(sq,None if new=="." else chess.Piece.from_symbol(new))
+    for m in matches:m.pop("all_alternatives",None)
     # Legal constraints flag suspicious predictions, never silently invent a king.
     for color in (chess.WHITE,chess.BLACK):
         king="K" if color else "k"
@@ -152,7 +204,7 @@ def classify(cells,templates,orientation,turn,preview=False):
         if board.is_valid():valid_turns.append(side)
     inferred=turn if turn in ("w","b") else valid_turns[0] if len(valid_turns)==1 else None
     board.turn=(inferred or "w")=="w";board.castling_rights=0;board.ep_square=None
-    return {"fen":board.fen(),"uncertain":sorted(set(uncertain)),"matches":matches,"legal_shape":board.is_valid(),"approved":False,"turn_detected":inferred,"turn_source":"manual" if turn!="auto" else "legal_position" if inferred else "unknown","valid_turns":valid_turns}
+    return {"fen":board.fen(),"uncertain":sorted(set(uncertain)),"matches":matches,"legal_shape":board.is_valid(),"approved":False,"turn_detected":inferred,"turn_source":"manual" if turn!="auto" else "legal_position" if inferred else "unknown","valid_turns":valid_turns,"repairs":repairs}
 
 def caption_turn(text):
     text=unicodedata.normalize("NFKD",text.lower())
@@ -178,6 +230,38 @@ def nearby_caption(mid,region):
         finally:pg.close()
     finally:doc.close()
 
+def triangle_turn(image,region):
+    """Recognize the conventional filled down / outlined up marker at board right."""
+    if image is None:return None
+    _,_,np=dependencies()
+    try:import cv2
+    except ImportError:return None
+    w,h=image.size;side=region.width*w
+    x=round((region.x+region.width)*w);y=round(region.y*h);bottom=round((region.y+region.height)*h)
+    pad=max(3,round(side*.11));depth=max(5,round(side*.12))
+    found=set()
+    for edge,expected in ((y,"b"),(bottom,"w")):
+        top=max(0,edge-depth if expected=="w" else edge-round(depth*.18))
+        end=min(h,edge+round(depth*.18) if expected=="w" else edge+depth)
+        arr=np.asarray(image.crop((x,top,min(w,x+pad),end)),dtype=np.uint8)
+        if arr.size<20:continue
+        _,bw=cv2.threshold(arr,0,255,cv2.THRESH_BINARY_INV+cv2.THRESH_OTSU)
+        contours,_=cv2.findContours(bw,cv2.RETR_EXTERNAL,cv2.CHAIN_APPROX_SIMPLE)
+        for contour in contours:
+            a,bb,c,d=cv2.boundingRect(contour)
+            if min(c,d)<max(4,side*.025) or max(c,d)>side*.13 or not .65<c/d<1.8:continue
+            if a<1 or a+c>=arr.shape[1] or bb<1 or bb+d>=arr.shape[0]:continue
+            hull=cv2.convexHull(contour);poly=cv2.approxPolyDP(hull,.10*cv2.arcLength(hull,True),True)
+            if len(poly)!=3:continue
+            pts=sorted(poly.reshape(-1,2).tolist(),key=lambda z:z[1])
+            up=abs(pts[1][1]-pts[2][1])<d*.35 and pts[1][1]-pts[0][1]>d*.45
+            down=abs(pts[0][1]-pts[1][1])<d*.35 and pts[2][1]-pts[1][1]>d*.45
+            mask=np.zeros_like(bw);cv2.drawContours(mask,[hull],0,255,-1)
+            ink=float(np.mean(bw[mask>0]>0))
+            if expected=="b" and down and ink>.72:found.add("b")
+            if expected=="w" and up and .12<ink<.72:found.add("w")
+    return next(iter(found)) if len(found)==1 else None
+
 def resolve_turn(mid,region,image,templates,turn):
     cells=extract_cells(image,region)
     if turn!="auto":return classify(cells,templates,region.orientation,turn,preview=True)
@@ -197,9 +281,14 @@ def resolve_turn(mid,region,image,templates,turn):
                 if proc.returncode==0:strips.append(proc.stdout.decode(errors="replace"))
             except (OSError,subprocess.TimeoutExpired):pass
         detected=caption_turn(" ".join(strips))
+    marker=triangle_turn(image,region)
+    conflict=bool(marker and detected and marker!=detected)
+    detected=None if conflict else detected or marker
     result=classify(cells,templates,region.orientation,detected or "auto",preview=True)
+    if conflict:
+        result["turn_detected"]=None;result["turn_source"]="caption_conflict"
     if detected:
-        result["turn_source"]="caption"
+        result["turn_source"]="symbol" if marker else "caption"
         if detected not in result.get("valid_turns",[]):result["turn_source"]="caption_conflict";result["turn_detected"]=None
     return result
 
@@ -371,7 +460,7 @@ def generic_templates():
     return templates
 
 class AutoFill(BaseModel):
-    turn:Literal["w","b"]="w"
+    turn:Literal["auto","w","b"]="auto"
     calibration:str|None=Field(default=None,pattern="^[a-f0-9]{64}$")
     orientation:Literal["white","black"]="white"
 
@@ -379,7 +468,7 @@ class AutoFill(BaseModel):
 def fill_page(mid:int,page:int,body:AutoFill):
     scanned=scan_page(mid,page)
     im=render(mid,page)
-    templates=load_calibration(mid,body.calibration)["templates"] if body.calibration else generic_templates()
+    templates=recognition_templates(mid,body.calibration)
     proposals=[]
     for item in scanned["candidates"]:
         region=Region(**{**item["region"],"orientation":body.orientation})
