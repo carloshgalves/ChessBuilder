@@ -1,0 +1,217 @@
+"""Historical competition views: observed results, not fabricated official standings."""
+from collections import defaultdict
+import math
+import re
+import threading
+import httpx
+from fastapi import APIRouter,HTTPException
+from chessbuilder.db import connect
+from chessbuilder.historical import EDITION_IDS,EDITION_LABELS
+from chessbuilder.importer import parse,store,is_daily
+from chessbuilder.training import digest
+import chess.pgn
+import io
+
+router=APIRouter(prefix="/api/events")
+PGN="https://www.pgnmentor.com/events/"
+TWIC="https://theweekinchess.com/assets/files/pgn/"
+CATALOG={}
+def register(key,kind,label,year,url,section="open",format="league",boards=None,expected=None):
+    CATALOG[key]=dict(key=key,kind=kind,label=label,year=year,url=url,section=section,format=format,boards=boards,expected=expected)
+for key in EDITION_IDS:
+    year=int(re.search(r"\d{4}",key)[0])
+    register(key,"world","Campeonato Mundial "+str(year)+" · "+EDITION_LABELS.get(key,key),year,PGN+key+".pgn",format="match" if " × " in EDITION_LABELS.get(key,"") else "league")
+for year in (1950,1953,1956,1959,1962,1965,1968,1971,1974,1977,1980,1983,1985,1988,1990,1994,2011,2013,2014,2016,2018,2020,2022,2024):
+    key="Candidates"+str(year)
+    register(key,"candidates","Candidatos "+str(year),year,PGN+key+".pgn",format="knockout" if year in (1965,1968,1971,1974,1977,1980,1983,1988,1990,1994,2011) else "league",expected=56 if year>=2013 else None)
+for year in (2005,2007,2009,2011,2013,2015,2021,2023):
+    key="WorldCup"+str(year)
+    register(key,"cup","Copa do Mundo "+str(year),year,PGN+key+".pgn",format="knockout")
+register("WorldCup2025","cup","Copa do Mundo 2025",2025,TWIC+"wcup25.pgn",format="knockout")
+for section,suffix,label in (("open","","Aberta"),("women","w","Feminina")):
+    register("Candidates2026"+suffix,"candidates","Candidatos 2026 · "+label,2026,TWIC+("wchcand26.pgn" if not suffix else "wchwcand26.pgn"),section,expected=56)
+    for year in (2022,2024,2026):
+        register("Olympiad"+str(year)+suffix,"olympiad","Olimpíada "+str(year)+" · "+label,year,TWIC+"olym"+suffix+str(year)[-2:]+".pgn",section,"team",4)
+
+SCHEMA="""
+CREATE TABLE IF NOT EXISTS event_records(
+ event_key TEXT NOT NULL,game_id INTEGER NOT NULL REFERENCES games(id) ON DELETE CASCADE,
+ round_label TEXT,white_team TEXT,black_team TEXT,white_fide TEXT,black_fide TEXT,
+ PRIMARY KEY(event_key,game_id));
+CREATE TABLE IF NOT EXISTS event_imports(
+ event_key TEXT PRIMARY KEY,status TEXT NOT NULL,accepted INTEGER NOT NULL DEFAULT 0,
+ rejected INTEGER NOT NULL DEFAULT 0,error TEXT);
+"""
+def initialize(c):
+    c.executescript(SCHEMA)
+
+def entry(key):
+    if key not in CATALOG:raise HTTPException(404,"Edição não catalogada")
+    return CATALOG[key]
+
+def field(h,*keys):
+    for k in keys:
+        v=h.get(k,"").strip()
+        if v and v not in ("?","-"):return v
+    return None
+
+def tags(h):
+    return (field(h,"Round"),field(h,"WhiteTeam"),field(h,"BlackTeam"),
+            field(h,"WhiteFideId","WhiteFIDEId"),field(h,"BlackFideId","BlackFIDEId"))
+
+def ingest(key,pgn):
+    e=entry(key);accepted=rejected=0
+    with connect() as c:
+        initialize(c)
+        c.execute("INSERT OR IGNORE INTO historical_corpora(edition,provenance,expected_games) VALUES(?,?,?)",(key,e["url"],e["expected"]))
+        cid=c.execute("SELECT id FROM historical_corpora WHERE edition=? AND provenance=?",(key,e["url"])).fetchone()[0]
+    for game,raw in parse(pgn):
+        h=game.headers
+        if is_daily(control=h.get("TimeControl"),event=h.get("Event")):continue
+        if h.get("Result") not in ("1-0","0-1","1/2-1/2") or game.errors or field(h,"White") is None or field(h,"Black") is None:
+            rejected+=1;continue
+        try:
+            identity=digest([game.board().fen(),h["White"].casefold(),h["Black"].casefold(),h["Result"],[m.uci() for m in game.mainline_moves()]])
+            # Preserve existing library IDs; retain the event-specific header separately.
+            # Empty forfeits cannot share identities across rounds.
+            if not game.variations:identity=digest([key,h.get("Round"),h["White"],h["Black"],h["Result"]])
+            store(game,raw,"historical",identity)
+            with connect() as c:
+                row=c.execute("SELECT id FROM games WHERE source='historical' AND external_id=?",(identity,)).fetchone()
+                if not row:raise ValueError("partida não importada")
+                gid=row[0]
+                c.execute("INSERT OR IGNORE INTO historical_entries VALUES(?,?,?,?)",(cid,gid,h.get("Event"),h.get("Round")))
+                c.execute("INSERT OR REPLACE INTO event_records VALUES(?,?,?,?,?,?,?)",(key,gid,*tags(h)))
+            accepted+=1
+        except (ValueError,TypeError,KeyError):rejected+=1
+    return accepted,rejected
+
+def get_rows(c,key):
+    e=entry(key)
+    rows=c.execute("""SELECT g.id,g.white,g.black,g.white_rating,g.black_rating,g.result,g.played_at,g.opening,
+      g.pgn,h.round AS historical_round,er.round_label,er.white_team,er.black_team,er.white_fide,er.black_fide,
+      EXISTS(SELECT 1 FROM moves m WHERE m.game_id=g.id) AS playable
+      FROM historical_corpora hc JOIN historical_entries h ON h.corpus_id=hc.id JOIN games g ON g.id=h.game_id
+      LEFT JOIN event_records er ON er.event_key=? AND er.game_id=g.id
+      WHERE hc.edition=? AND hc.provenance=? ORDER BY g.played_at,g.id""",(key,key,e["url"])).fetchall()
+    out=[]
+    for row in rows:
+        d=dict(row)
+        if not d["round_label"]:
+            h=chess.pgn.read_headers(io.StringIO(d["pgn"])) or {}
+            d.update(zip(("round_label","white_team","black_team","white_fide","black_fide"),tags(h)))
+        d["round_label"]=d["round_label"] or d["historical_round"] or "?"
+        del d["pgn"];del d["historical_round"]
+        out.append(d)
+    return sorted(out,key=lambda g:(round_key(g["round_label"]),g["played_at"] or "",g["id"]))
+
+def round_key(label):
+    return tuple(int(x) for x in re.findall(r"\d+",label)) or (9999,)
+def stage(label):
+    m=re.match(r"^(\d+)(?:[.\-]|$)",label)
+    return int(m[1]) if m else None
+def score(result):
+    return {"1-0":1,"0-1":0,"1/2-1/2":.5}.get(result)
+def metrics(records):
+    # Each observation = (score, own rating, opponent rating, playable).
+    completed=[r for r in records if r[0] is not None]
+    rated=[r for r in completed if r[3] and r[1] and r[2]]
+    opponents=[r for r in completed if r[3] and r[2]]
+    perf=None
+    if opponents:
+        p=sum(r[0] for r in opponents)/len(opponents)
+        diff=800 if p==1 else -800 if p==0 else 400*math.log10(p/(1-p))
+        perf=round(sum(r[2] for r in opponents)/len(opponents)+max(-800,min(800,diff)))
+    return dict(games=len(completed),points=sum(r[0] for r in completed),wins=sum(r[0]==1 for r in completed),
+                draws=sum(r[0]==.5 for r in completed),losses=sum(r[0]==0 for r in completed),
+                performance=perf,performance_games=len(opponents),rated_games=len(rated),
+                rating_delta_k1=round(sum(r[0]-1/(1+10**((r[2]-r[1])/400)) for r in rated),3) if rated else None,
+                average_rating=round(sum(r[1] for r in rated)/len(rated)) if rated else None)
+
+def summarize(e,rows):
+    people=defaultdict(list);team_records=defaultdict(list);groups=defaultdict(list);rosters=defaultdict(set)
+    names={};unassigned=0
+    for g in rows:
+        s=score(g["result"])
+        if s is None:continue
+        for color,other,p in (("white","black",s),("black","white",1-s)):
+            name=g[color];pid=g.get(color+"_fide") or name.casefold();team=g.get(color+"_team")
+            names[pid]=name
+            record=(p,g[color+"_rating"],g[other+"_rating"],g["playable"])
+            people[(team if e["format"]=="team" else None,pid)].append(record)
+            if team and e["format"]=="team":
+                rosters[team].add(pid);team_records[team].append(record)
+        if e["format"]=="team":
+            a,b=g["white_team"],g["black_team"]
+            if not a or not b or a==b or stage(g["round_label"]) is None:unassigned+=1;continue
+        elif e["format"] in ("knockout","match"):
+            a,b=g["white"],g["black"]
+        else:continue
+        a,b=sorted((a,b))
+        if e["format"]=="match":rd=0
+        elif e["format"]=="knockout" and e["kind"]=="candidates" and e["year"]<2013:
+            # Older Candidates use event/pair metadata inconsistently. Group each pair, not each game number.
+            rd=None
+        else:rd=stage(g["round_label"])
+        groups[(rd,a,b)].append(g)
+    matches=[]
+    for (rd,a,b),games in groups.items():
+        col="white_team" if e["format"]=="team" else "white"
+        points=sum(score(g["result"]) if g[col]==a else 1-score(g["result"]) for g in games)
+        n=len(games);complete=n==e["boards"] if e["format"]=="team" else False
+        matches.append(dict(round=rd,a=a,b=b,score_a=points,score_b=n-points,games=n,complete=complete,
+                            leader=a if points>n-points else b if points<n-points else None,game_ids=[g["id"] for g in games]))
+    matches.sort(key=lambda m:(m["round"] if m["round"] is not None else 9999,m["a"],m["b"]))
+    players=[dict(name=names[pid],id=pid,team=team,**metrics(recs)) for (team,pid),recs in people.items()]
+    players.sort(key=lambda p:(-p["points"],p["name"]))
+    teams=[]
+    for team,recs in team_records.items():
+        ms=[m for m in matches if team in (m["a"],m["b"])]
+        valid=[m for m in ms if m["complete"]]
+        wins=sum(m["leader"]==team for m in valid);draws=sum(m["leader"] is None for m in valid)
+        teams.append(dict(name=team,**metrics(recs),matches=len(ms),complete_matches=len(valid),match_wins=wins,
+                          match_draws=draws,match_losses=len(valid)-wins-draws,match_points=2*wins+draws))
+    teams.sort(key=lambda t:(-t["match_points"],-t["points"],t["name"]))
+    return dict(players=players,teams=teams,matches=matches,unassigned=unassigned)
+
+@router.get("")
+def catalog():
+    with connect() as c:
+        initialize(c)
+        counts={r[0]:r[1] for r in c.execute("SELECT hc.edition,COUNT(DISTINCT h.game_id) FROM historical_corpora hc JOIN historical_entries h ON h.corpus_id=hc.id GROUP BY hc.edition")}
+        statuses={r["event_key"]:dict(r) for r in c.execute("SELECT * FROM event_imports")}
+    return [dict(e,imported=counts.get(k,0),status=statuses.get(k,{}).get("status","pending"),error=statuses.get(k,{}).get("error")) for k,e in sorted(CATALOG.items(),key=lambda p:-p[1]["year"])]
+
+@router.get("/{key}")
+def detail(key:str):
+    e=entry(key)
+    with connect() as c:
+        initialize(c);rows=get_rows(c,key)
+        state=c.execute("SELECT * FROM event_imports WHERE event_key=?",(key,)).fetchone()
+    return dict(event=e,games=rows,**summarize(e,rows),import_status=dict(state) if state else None)
+
+LOCK=threading.Lock()
+@router.post("/{key}/download")
+def download(key:str):
+    e=entry(key)
+    if not LOCK.acquire(blocking=False):raise HTTPException(409,"Outra edição está sendo importada.")
+    try:
+        with connect() as c:
+            initialize(c)
+            c.execute("INSERT OR REPLACE INTO event_imports(event_key,status) VALUES(?,'running')",(key,))
+        data=bytearray()
+        with httpx.stream("GET",e["url"],timeout=45,follow_redirects=False,headers={"User-Agent":"ChessBuilder/0.1"}) as res:
+            res.raise_for_status()
+            for chunk in res.iter_bytes():
+                data.extend(chunk)
+                if len(data)>40_000_000:raise ValueError("Arquivo acima do limite")
+        try:pgn=data.decode("utf-8-sig")
+        except UnicodeDecodeError:pgn=data.decode("latin-1")
+        accepted,rejected=ingest(key,pgn)
+        if not accepted:raise ValueError("Nenhuma partida válida")
+        with connect() as c:c.execute("UPDATE event_imports SET status=?,accepted=?,rejected=?,error=NULL WHERE event_key=?",("warnings" if rejected else "ready",accepted,rejected,key))
+        return {"accepted":accepted,"rejected":rejected}
+    except (httpx.HTTPError,ValueError) as exc:
+        with connect() as c:c.execute("UPDATE event_imports SET status='failed',error=? WHERE event_key=?",(str(exc)[:500],key))
+        raise HTTPException(502,"Falha ao obter edição: "+str(exc)) from exc
+    finally:LOCK.release()
