@@ -6,6 +6,7 @@ from fastapi import APIRouter
 from chessbuilder.db import connect
 from chessbuilder.champions import CHAMPIONS,fetch_champion
 from chessbuilder.historical import EDITION_IDS,fetch_edition
+from chessbuilder.events import CATALOG,prepare,published,initialize as initialize_events
 
 router=APIRouter(prefix="/api/historical")
 log=logging.getLogger(__name__)
@@ -43,13 +44,39 @@ def provision(stop,collections=COLLECTIONS):
             log.warning("Historical collection %s: %s",k,exc)
         if stop.wait(.5):break
 
+def provision_events(stop):
+    # Recent major competitions first, then older editions. No interaction triggers downloads.
+    priority={"olympiad":0,"cup":1,"candidates":2,"world":3}
+    keys=sorted(CATALOG,key=lambda k:(priority[CATALOG[k]["kind"]],-CATALOG[k]["year"],k))
+    for slug in keys:
+        if stop.is_set():break
+        try:
+            with connect() as c:
+                initialize_events(c)
+                publication=published(c,CATALOG[slug])
+            if publication:continue
+            r=prepare(slug,stop)
+            if stop.is_set():break
+            if CATALOG[slug]["kind"]=="world" and r and r.get("coverage")!="incomplete":
+                record(key("championships",slug),"warnings" if r.get("coverage")=="partial" else "ready",r.get("accepted",0),r.get("rejected",0))
+        except Exception as exc:
+            log.warning("Historical event %s: %s",slug,exc)
+        if stop.wait(.25):break
+
+def provision_all(stop):
+    provision_events(stop)
+    provision(stop)
+    # Retry errors and incomplete sources without re-downloading published editions.
+    while not stop.wait(900):
+        provision_events(stop)
+
 class HistoricalSetup:
     def __init__(self):
         self.stop_event=threading.Event()
         self.thread=None
     def start(self):
         if enabled():
-            self.thread=threading.Thread(target=provision,args=(self.stop_event,),name="historical-setup",daemon=True)
+            self.thread=threading.Thread(target=provision_all,args=(self.stop_event,),name="historical-setup",daemon=True)
             self.thread.start()
     def stop(self):
         self.stop_event.set()
