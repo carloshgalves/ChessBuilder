@@ -6,7 +6,7 @@ from fastapi import APIRouter
 from chessbuilder.db import connect
 from chessbuilder.champions import CHAMPIONS,fetch_champion
 from chessbuilder.historical import EDITION_IDS,fetch_edition
-from chessbuilder.events import CATALOG,prepare,published,initialize as initialize_events
+from chessbuilder.events import CATALOG,prepare,published,prepare_roster,initialize as initialize_events
 
 router=APIRouter(prefix="/api/historical")
 log=logging.getLogger(__name__)
@@ -54,6 +54,9 @@ def provision_events(stop):
             with connect() as c:
                 initialize_events(c)
                 publication=published(c,CATALOG[slug])
+            if CATALOG[slug]['kind']=='cup':
+                try:prepare_roster(slug)
+                except Exception as exc:log.warning('Event federation roster %s: %s',slug,exc)
             if publication:continue
             r=prepare(slug,stop)
             if stop.is_set():break
