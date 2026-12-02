@@ -17,6 +17,7 @@ from pydantic import BaseModel,Field,model_validator
 from chessbuilder.books import folder,material,candidate
 from chessbuilder.db import connect
 from chessbuilder.diagram_constraints import reconstruct_labels
+from chessbuilder.diagram_style import rank_style
 
 router=APIRouter(prefix="/api/diagrams")
 VERSION="template-v1"
@@ -145,15 +146,22 @@ def features(pixels):
 def classify(cells,templates,orientation,turn,preview=False):
     _,_,np=dependencies()
     matches=[];board=chess.Board(None);uncertain=[]
+    # Calibrations supplied by the user take precedence. For uncalibrated books,
+    # a matching printed style is evaluated before generic screen artwork.
+    style=None
+    if not any(t.get('calibrated') for t in templates):
+        try:style=rank_style(cells)
+        except ImportError:pass
     banks={}
-    for p in (0,1):
+    for p in (() if style else (0,1)):
         group=[t for t in templates if t["parity"]==p]
         raw=np.asarray([t["pixels"] for t in group],dtype=np.float32)
         if len(group):
             fg,edge=features(raw);banks[p]=(group,raw,fg,edge)
     for i,cell in enumerate(cells):
         sq=square(i,orientation);distances={}
-        if parity(sq) in banks:
+        if style is not None:distances=dict(style[i])
+        elif parity(sq) in banks:
             group,bank,fg,edges=banks[parity(sq)]
             has_calibrated=any(x.get("calibrated") for x in group)
             cell=np.asarray(cell,dtype=np.float32);cf,ce=features([cell])
@@ -163,7 +171,7 @@ def classify(cells,templates,orientation,turn,preview=False):
                 label=t["piece"];cost=float(d)+(0 if t.get("calibrated") else .001 if has_calibrated else 0)
                 distances[label]=min(cost,distances.get(label,float("inf")))
         # Empty squares must not win merely by matching the gray background.
-        if "." in distances and len(distances)>1:
+        if style is None and "." in distances and len(distances)>1:
             img=np.asarray(cell).reshape(SIZE,SIZE)
             center=img[5:-5,5:-5]
             # Compare central dark ink against the border, allowing textured squares.
@@ -174,13 +182,13 @@ def classify(cells,templates,orientation,turn,preview=False):
         ranked=sorted(distances.items(),key=lambda p:(p[1],p[0]))
         best,error=ranked[0] if ranked else (".",1)
         margin=ranked[1][1]-error if len(ranked)>1 else 0
-        accepted=len(ranked)>1 and error<=.018 and margin>=.002
+        accepted=len(ranked)>1 and (error<=.006 and margin>=.0004 if style is not None else error<=.018 and margin>=.002)
         name=chess.square_name(sq)
         if (accepted or preview) and best!=".":board.set_piece_at(sq,chess.Piece.from_symbol(best))
         if not accepted:uncertain.append(name)
         matches.append({"square":name,"piece":best if accepted else None,"guess":best,"error":round(error,5),"margin":round(margin,5),"alternatives":[{"piece":k,"error":round(v,5)} for k,v in ranked[:3]],"all_alternatives":[{"piece":k,"error":v} for k,v in ranked]})
     repairs=[]
-    if preview:
+    if preview and style is None:
         labels=reconstruct_labels(matches,turn)
         if labels is not None:
             for m in matches:
@@ -204,7 +212,7 @@ def classify(cells,templates,orientation,turn,preview=False):
         if board.is_valid():valid_turns.append(side)
     inferred=turn if turn in ("w","b") else valid_turns[0] if len(valid_turns)==1 else None
     board.turn=(inferred or "w")=="w";board.castling_rights=0;board.ep_square=None
-    return {"fen":board.fen(),"uncertain":sorted(set(uncertain)),"matches":matches,"legal_shape":board.is_valid(),"approved":False,"turn_detected":inferred,"turn_source":"manual" if turn!="auto" else "legal_position" if inferred else "unknown","valid_turns":valid_turns,"repairs":repairs}
+    return {"fen":board.fen(),"uncertain":sorted(set(uncertain)),"matches":matches,"legal_shape":board.is_valid(),"approved":False,"turn_detected":inferred,"turn_source":"manual" if turn!="auto" else "legal_position" if inferred else "unknown","valid_turns":valid_turns,"repairs":repairs,"recognizer":"printed-style" if style is not None else "calibrated" if any(t.get("calibrated") for t in templates) else "generic"}
 
 def caption_turn(text):
     text=unicodedata.normalize("NFKD",text.lower())
