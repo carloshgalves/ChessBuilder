@@ -6,7 +6,9 @@ from fastapi import APIRouter
 from chessbuilder.db import connect
 from chessbuilder.champions import CHAMPIONS,fetch_champion
 from chessbuilder.historical import EDITION_IDS,fetch_edition
-from chessbuilder.events import CATALOG,prepare,published,prepare_roster,initialize as initialize_events
+from chessbuilder.events import CATALOG,published,prepare_roster,official_ranking,initialize as initialize_events
+from chessbuilder.event_seed import install
+import json
 
 router=APIRouter(prefix="/api/historical")
 log=logging.getLogger(__name__)
@@ -54,21 +56,28 @@ def provision_events(stop):
             with connect() as c:
                 initialize_events(c)
                 publication=published(c,CATALOG[slug])
+            if not publication:install(slug)
+            with connect() as c:
+                publication=published(c,CATALOG[slug])
+                has_official=c.execute('SELECT 1 FROM event_official WHERE event_key=?',(slug,)).fetchone()
+            if not publication:continue
             if CATALOG[slug]['kind']=='cup':
                 try:prepare_roster(slug)
                 except Exception as exc:log.warning('Event federation roster %s: %s',slug,exc)
-            if publication:continue
-            r=prepare(slug,stop)
-            if stop.is_set():break
-            if CATALOG[slug]["kind"]=="world" and r and r.get("coverage")!="incomplete":
-                record(key("championships",slug),"warnings" if r.get("coverage")=="partial" else "ready",r.get("accepted",0),r.get("rejected",0))
+            if CATALOG[slug]['kind']=='olympiad' and not has_official:
+                try:
+                    ranking=official_ranking(slug)
+                    with connect() as c:c.execute('INSERT OR REPLACE INTO event_official VALUES(?,?)',(slug,json.dumps(ranking,ensure_ascii=False)))
+                except Exception as exc:log.warning('Event official stats %s: %s',slug,exc)
+            if CATALOG[slug]['kind']=='world':
+                record(key('championships',slug),'warnings' if publication['coverage']=='partial' else 'ready',publication['game_count'])
         except Exception as exc:
             log.warning("Historical event %s: %s",slug,exc)
         if stop.wait(.25):break
 
 def provision_all(stop):
     provision_events(stop)
-    provision(stop)
+    provision(stop,tuple((kind,slug) for kind,slug in COLLECTIONS if kind=='champions'))
     # Retry errors and incomplete sources without re-downloading published editions.
     while not stop.wait(900):
         provision_events(stop)
