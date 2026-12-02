@@ -13,7 +13,6 @@ import chess.pgn
 import io
 import json
 import hashlib
-from pathlib import Path
 from chessbuilder.db import db_path
 from chessbuilder.chess_results import client as cr_client,get_page,event_url,number,normalized
 
@@ -248,7 +247,11 @@ def publish(c,key,accepted,rejected,source_hash=None,warning=None):
     if rejected:notes.append(f"{rejected} registros rejeitados")
     if warning:notes.append(warning)
     if e["expected"] and count<e["expected"]:notes.append(f"{count}/{e['expected']} partidas esperadas")
-    if expected and not set(range(1,expected+1)).issubset(rounds):notes.append(f"{len(rounds & set(range(1,expected+1)))}/{expected} rodadas identificadas")
+    if expected and not set(range(1,expected+1)).issubset(rounds):
+        reason=f"{len(rounds & set(range(1,expected+1)))}/{expected} rodadas identificadas; edição ainda incompleta"
+        c.execute("DELETE FROM event_publications WHERE event_key=?",(key,))
+        c.execute("INSERT OR REPLACE INTO event_imports VALUES(?,?,?,?,?)",(key,"incomplete",accepted,rejected,reason))
+        return "incomplete"
     if e["format"]=="team":
         summary=summarize(e,rows)
         if summary["unassigned"]:notes.append(f"{summary['unassigned']} partidas sem equipe/rodada")
@@ -327,6 +330,8 @@ def prepare(key,stop=None,refresh=False):
             initialize(c)
             p=published(c,e)
             if p and not refresh:return p
+            old=c.execute("SELECT status FROM event_imports WHERE event_key=?",(key,)).fetchone()
+            refresh=refresh or bool(old and old[0]=="incomplete")
             c.execute("DELETE FROM event_publications WHERE event_key=?",(key,))
             c.execute("INSERT OR REPLACE INTO event_imports(event_key,status) VALUES(?,'running')",(key,))
         try:
