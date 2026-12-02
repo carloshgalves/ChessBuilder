@@ -31,6 +31,8 @@ def annotate_timing(game,moves):
     for index,move in enumerate(moves):
         color="white" if board.turn else "black"
         current=seconds(move["clock"])
+        if current is None and nodes:current=seconds(nodes[index].clock())
+        move["clock"]=current
         explicit=seconds(nodes[index].emt()) if nodes else None
         if explicit is not None:
             elapsed,source=explicit,"pgn_emt"

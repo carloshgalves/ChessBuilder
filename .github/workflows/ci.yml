@@ -15,6 +15,7 @@ permissions:
   contents: read
 env:
   CHESSBUILDER_AUTO_HISTORY: '0'
+  CHESSBUILDER_AUTO_SYNC: '0'
 concurrency:
   group: verification-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true

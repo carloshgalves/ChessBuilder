@@ -6,7 +6,8 @@ from fastapi import APIRouter,HTTPException,Query
 from typing import Literal
 from pydantic import BaseModel,Field
 from chessbuilder.db import connect
-from chessbuilder.importer import parse,store
+from chessbuilder.historical_metadata import ensure_metadata,category_clause
+from chessbuilder.importer import is_daily,parse,store
 from chessbuilder.training import insert_item,digest,verified_solutions
 from chessbuilder.review import select_job,get_analyses
 
@@ -94,7 +95,9 @@ def ingest(body,stop=None):
             interrupted=True;break
         try:
             if not game.variations:raise ValueError("Partida sem lances")
-            h=game.headers;identity=digest([game.board().fen(),h.get("White","").casefold(),h.get("Black","").casefold(),h.get("Result"),[m.uci() for m in game.mainline_moves()]])
+            h=game.headers
+            if is_daily(control=h.get("TimeControl"),event=h.get("Event")):continue
+            identity=digest([game.board().fen(),h.get("White","").casefold(),h.get("Black","").casefold(),h.get("Result"),[m.uci() for m in game.mainline_moves()]])
             store(game,raw,"historical",identity)
             with connect() as c:
                 gid=c.execute("SELECT id FROM games WHERE source='historical' AND external_id=?",(identity,)).fetchone()[0]
@@ -145,7 +148,7 @@ def collection_scope(kind):
     return clauses,args
 
 @router.get("/games")
-def games(corpus_id:int|None=None,player:str="",opening:str="",start:str="",end:str="",result:str="",kind:Literal["all","champions","championships","other"]="all",limit:int=Query(100,ge=1,le=500),offset:int=Query(0,ge=0)):
+def games(corpus_id:int|None=None,player:str="",opening:str="",start:str="",end:str="",result:str="",kind:Literal["all","champions","championships","other"]="all",category:str="",limit:int=Query(100,ge=1,le=500),offset:int=Query(0,ge=0)):
     clauses=["(? IS NULL OR e.corpus_id=?)","(g.white LIKE ? OR g.black LIKE ?)"]
     args=[corpus_id,corpus_id,"%"+player+"%","%"+player+"%"]
     scope,values=collection_scope(kind)
@@ -154,10 +157,12 @@ def games(corpus_id:int|None=None,player:str="",opening:str="",start:str="",end:
     if start:clauses.append("g.played_at>=?");args.append(start)
     if end:clauses.append("substr(g.played_at,1,10)<=?");args.append(end)
     if result:clauses.append("g.result=?");args.append(result)
+    condition,extra=category_clause(category);clauses.append(condition);args.extend(extra)
     with connect() as c:
-        return [dict(r) for r in c.execute("""SELECT DISTINCT g.id,g.white,g.black,g.white_rating,g.black_rating,g.played_at,g.result,g.opening,g.eco,
+        ensure_metadata(c,corpus_id)
+        return [dict(r) for r in c.execute("""SELECT DISTINCT g.id,g.white,g.black,g.white_rating,g.black_rating,g.played_at,g.result,g.opening,g.eco,d.year,d.event,
             (SELECT COUNT(*) FROM moves m WHERE m.game_id=g.id) AS plies
-            FROM historical_entries e JOIN historical_corpora c ON c.id=e.corpus_id JOIN games g ON g.id=e.game_id WHERE """+" AND ".join(clauses)+" ORDER BY g.played_at DESC,g.id LIMIT ? OFFSET ?",(*args,limit,offset))]
+            FROM historical_entries e JOIN historical_corpora c ON c.id=e.corpus_id JOIN games g ON g.id=e.game_id JOIN historical_display_v2 d ON d.game_id=e.game_id AND d.corpus_id=e.corpus_id WHERE """+" AND ".join(clauses)+" ORDER BY g.played_at DESC,g.id LIMIT ? OFFSET ?",(*args,limit,offset))]
 class Curate(BaseModel):
     game_id:int
     ply:int=Field(ge=1)

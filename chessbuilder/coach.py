@@ -9,7 +9,7 @@ from pydantic import BaseModel,Field
 from chessbuilder.db import connect
 from chessbuilder.review import select_job,get_analyses,filters,metrics
 from chessbuilder.tactics import diagnose,phase
-from chessbuilder.training import now,public_item
+from chessbuilder.training import eligible_sql,now,public_item
 
 router=APIRouter(prefix="/api/coach")
 VERSION="coach-v2"
@@ -80,7 +80,7 @@ def phase_summary(rows):
     return [{"phase":ph,"speed":sp,"analysed":len(v),"mean_loss_pp":round(sum(r["loss"] for r in v)/len(v),2),"critical":sum(r["loss"]>=10 for r in v)} for (ph,sp),v in sorted(groups.items())]
 
 def attempt_stats(c):
-    rows=c.execute("""SELECT a.*,t.source,t.themes,t.fen FROM training_attempts a JOIN training_items t ON t.id=a.item_id WHERE a.finished_at IS NOT NULL ORDER BY a.finished_at,a.id""").fetchall()
+    rows=c.execute("""SELECT a.*,t.source,t.themes,t.fen FROM training_attempts a JOIN training_items t ON t.id=a.item_id WHERE a.finished_at IS NOT NULL AND a.correct IS NOT NULL ORDER BY a.finished_at,a.id""").fetchall()
     seen=set();first=[];repeat=[]
     for r in rows:
         position=" ".join(r["fen"].split()[:4])
@@ -165,9 +165,25 @@ class PlanRequest(BaseModel):
     speed:str|None=None
     goal:str=Field(default="general",pattern="^(general|tactics|defense|conversion|calculation)$")
     day:str|None=None
+    mode:str=Field(default="period",pattern="^(period|latest)$")
+    limit:int=Field(default=100,ge=1,le=1000)
+    days:int=Field(default=30,ge=1,le=3650)
 
 def select_plan(c,body,day):
-    current,_=game_observations(c,read_games(c,body.speed,(day-timedelta(days=29)).isoformat(),day.isoformat(),100))
+    games=read_games(c,body.speed,None if body.mode=="latest" else (day-timedelta(days=body.days-1)).isoformat(),day.isoformat(),body.limit)
+    current,coverage=game_observations(c,games)
+    selected_ids={g["id"] for g in games}
+    opening_advice=[]
+    game_map={g["id"]:g for g in games}
+    opening_groups=defaultdict(list)
+    for row in current:
+        if row["phase"]=="opening" and row["loss"]>=10:
+            g=game_map[row["game_id"]];opening_groups[(g["opening"] or g["eco"] or "Abertura não identificada",g["player_color"])].append(row)
+    for (name,color),errors in sorted(opening_groups.items(),key=lambda x:-sum(r["loss"] for r in x[1]))[:3]:
+        ex=max(errors,key=lambda x:x["loss"]);gid=ex["game_id"];ply=ex["ply"]
+        g=game_map[gid];fen=g["initial_fen"] if ply==1 else c.execute("SELECT fen_after FROM moves WHERE game_id=? AND ply=?",(gid,ply-1)).fetchone()[0]
+        prefix=" ".join(fen.split()[:4]);masters=c.execute("""SELECT g.id,g.white,g.black,m.ply FROM moves m JOIN games g ON g.id=m.game_id WHERE g.source=\'historical\' AND m.fen_after>=? AND m.fen_after<? ORDER BY g.played_at DESC LIMIT 3""",(prefix+" ",prefix+"!")).fetchall()
+        opening_advice.append({"opening":name,"color":color,"errors":len(errors),"games":len({r["game_id"] for r in errors}),"example":{"game_id":gid,"ply":ply},"masters":[dict(r) for r in masters]})
     priorities=aggregate(current,day)
     priority=defaultdict(float)
     for r in priorities:
@@ -181,9 +197,10 @@ def select_plan(c,body,day):
         (SELECT COUNT(*) FROM training_attempts a WHERE a.item_id=t.id AND a.finished_at IS NOT NULL) AS attempted,
         (SELECT MAX(a.finished_at) FROM training_attempts a WHERE a.item_id=t.id AND a.finished_at IS NOT NULL) AS last_attempt,
         (SELECT a.correct FROM training_attempts a WHERE a.item_id=t.id AND a.finished_at IS NOT NULL ORDER BY a.finished_at DESC,a.id DESC LIMIT 1) AS last_correct
-        FROM training_items t LEFT JOIN games g ON g.id=t.game_id LEFT JOIN review_schedule s ON s.item_id=t.id WHERE t.active=1 AND (? IS NULL OR t.source IN ('lichess','endgame','opening','historical','book') OR g.speed=?) ORDER BY t.id""",(body.speed,body.speed)).fetchall()
+        FROM training_items t LEFT JOIN games g ON g.id=t.game_id LEFT JOIN review_schedule s ON s.item_id=t.id WHERE """+eligible_sql()+""" AND (? IS NULL OR t.source IN ('lichess','endgame','opening','historical','book') OR g.speed=?) ORDER BY t.id""",(body.speed,body.speed)).fetchall()
     ranking=[]
     for r in candidates:
+        if body.mode=="latest" and r["source"]=="personal" and r["game_id"] not in selected_ids:continue
         themes=json.loads(r["themes"]);minutes=8 if r["source"]=="endgame" else 4 if r["kind"] in ("calculation","conversion") else 3
         last=date.fromisoformat(r["last_attempt"][:10]) if r["last_attempt"] else None
         due=bool(r["scheduled_due"] and r["scheduled_due"][:10]<=day.isoformat()) if r["scheduled_due"] else bool(last and (day-last).days>=(3 if r["last_correct"] else 1))
@@ -192,6 +209,7 @@ def select_plan(c,body,day):
         if not last and position_key(r["fen"]) in seen_practice:continue
         goal_match=body.goal=="general" or body.goal=="tactics" and any(t!="unclassified" for t in themes) or body.goal==r["kind"]
         weakness=max([priority[(t,r["phase"])] for t in themes] or [0])
+        if body.mode=="latest" and weakness<=0 and r["source"]!="personal":continue
         practice,reasons=practice_signal(r,profiles)
         if weakness>0:reasons.insert(0,"Prioridade competitiva observada na fase "+r["phase"])
         if due:reasons.insert(0,"Revisão programada")
@@ -212,7 +230,7 @@ def select_plan(c,body,day):
         selected.append({"item_id":r["id"],"minutes":m,"reason":"review_due" if due else "new_practice","themes":themes,"priority":round(score,2),"reasons":reasons,"phase":r["phase"],"source":r["source"],"difficulty":r["difficulty"]})
         for t in themes:used[t]+=1
         remaining-=m
-    return {"version":VERSION,"goal":body.goal,"minutes":body.minutes,"allocated":body.minutes-remaining,"unallocated":remaining,"items":selected,"roadmap":[{"theme":r["theme"],"phase":r["phase"],"speed":r["speed"],"priority":r["priority"],"opportunities":r["opportunities"],"examples":r["examples"]} for r in priorities[:5]]}
+    return {"version":VERSION,"scope":{"mode":body.mode,"limit":body.limit,"speed":body.speed,"game_ids":sorted(selected_ids)},"coverage":coverage,"opening_advice":opening_advice,"goal":body.goal,"minutes":body.minutes,"allocated":body.minutes-remaining,"unallocated":remaining,"items":selected,"roadmap":[{"theme":r["theme"],"phase":r["phase"],"speed":r["speed"],"priority":r["priority"],"opportunities":r["opportunities"],"examples":r["examples"]} for r in priorities[:5]]}
 
 def session_state(c,sid):
     s=c.execute("SELECT * FROM coach_sessions WHERE id=?",(sid,)).fetchone()
@@ -225,9 +243,17 @@ def session_state(c,sid):
 def create_session(body:PlanRequest):
     try:day=date.fromisoformat(body.day) if body.day else datetime.now(timezone.utc).date()
     except ValueError:raise HTTPException(422,"Data inválida")
+    stored_goal=body.goal if body.mode=="period" and body.limit==100 and body.days==30 else f"{body.goal}:{body.mode}:{body.limit}:{body.days}"
+    if body.mode=="latest":
+        from chessbuilder.training import generate,Generate
+        with connect() as gc:ids=[g["id"] for g in read_games(gc,body.speed,None,day.isoformat(),body.limit)]
+        generate(Generate(game_ids=ids,limit=body.limit))
+        # A distinct recent window must not silently reuse an older plan.
+        import hashlib
+        stored_goal+=":"+hashlib.sha256(json.dumps(ids).encode()).hexdigest()[:12]
     with connect() as c:
         c.execute("BEGIN IMMEDIATE")
-        row=c.execute("SELECT id FROM coach_sessions WHERE day=? AND minutes=? AND speed IS ? AND goal=?",(day.isoformat(),body.minutes,body.speed,body.goal)).fetchone()
+        row=c.execute("SELECT id FROM coach_sessions WHERE day=? AND minutes=? AND speed IS ? AND goal=?",(day.isoformat(),body.minutes,body.speed,stored_goal)).fetchone()
         if row:
             existing=session_state(c,row["id"])
             # An empty or wholly unstarted obsolete plan can be rebuilt.
@@ -238,7 +264,7 @@ def create_session(body:PlanRequest):
             c.execute("UPDATE coach_sessions SET plan=? WHERE id=?",(json.dumps(plan),sid))
         else:
             plan=select_plan(c,body,day)
-            sid=c.execute("INSERT INTO coach_sessions(day,minutes,speed,goal,plan,created_at) VALUES(?,?,?,?,?,?)",(day.isoformat(),body.minutes,body.speed,body.goal,json.dumps(plan),now())).lastrowid
+            sid=c.execute("INSERT INTO coach_sessions(day,minutes,speed,goal,plan,created_at) VALUES(?,?,?,?,?,?)",(day.isoformat(),body.minutes,body.speed,stored_goal,json.dumps(plan),now())).lastrowid
         for i,x in enumerate(plan["items"]):c.execute("INSERT INTO coach_session_items(session_id,item_id,ordinal,minutes) VALUES(?,?,?,?)",(sid,x["item_id"],i,x["minutes"]))
         return session_state(c,sid)
 
@@ -256,12 +282,12 @@ def start_session_item(sid:int,item_id:int):
         t=c.execute("SELECT * FROM training_items WHERE id=?",(item_id,)).fetchone()
         if r["attempt_id"]:
             a=c.execute("SELECT * FROM training_attempts WHERE id=?",(r["attempt_id"],)).fetchone()
-            return state(a,t)
+            return state(a,t,conn=c)
         if r["completed_at"] or not t["active"]:raise HTTPException(409,"Exercício indisponível")
         aid=c.execute("INSERT INTO training_attempts(item_id,started_at) VALUES(?,?)",(item_id,now())).lastrowid
         c.execute("UPDATE coach_session_items SET attempt_id=? WHERE session_id=? AND item_id=?",(aid,sid,item_id))
         a=c.execute("SELECT * FROM training_attempts WHERE id=?",(aid,)).fetchone()
-        return state(a,t)
+        return state(a,t,conn=c)
 
 @router.post("/sessions/{sid}/complete")
 def complete_session(sid:int):

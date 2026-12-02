@@ -1,6 +1,6 @@
 import {test,expect} from '@playwright/test'
 test('historical career and title events are separate and need no manual import',async({page,request})=>{
- const pgn='[White "Fischer"]\n[Black "Spassky"]\n[Result "*"]\n\n1. e4 e5 *'
+ const pgn='[Event "World Championship Match"]\n[Site "Reykjavik ISL"]\n[Date "1972.07.11"]\n[White "Fischer"]\n[Black "Spassky"]\n[Result "*"]\n\n1. e4 e5 *'
  for(const [edition,provenance] of [['Champion:Fischer','https://www.pgnmentor.com/players/Fischer.zip'],['WorldChamp1972','https://www.pgnmentor.com/events/WorldChamp1972.pgn']]){
    const r=await request.post('/api/historical/import',{data:{edition,provenance,pgn}});expect(r.ok()).toBeTruthy()
  }

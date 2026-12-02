@@ -119,11 +119,12 @@ def detail(game_id:int,job_id:int|None=None):
         active=c.execute("SELECT id,status,error FROM jobs WHERE game_id=? AND status IN ('queued','running') ORDER BY id DESC LIMIT 1",(game_id,)).fetchone()
         latest=c.execute("SELECT id,status,error FROM jobs WHERE game_id=? ORDER BY id DESC LIMIT 1",(game_id,)).fetchone()
     timing=annotate_timing(game,moves)
-    from chessbuilder.tactics import diagnose
+    from chessbuilder.tactics import diagnose,phase
     from chessbuilder.strategy import diagnose_strategy
     board=chess.Board(game["initial_fen"])
     for move in moves:
         a=analyses.get(move["ply"])
+        move["phase"]=phase(board)
         move["analysis"]=a
         if a:
             move["metrics"]=metrics(a)

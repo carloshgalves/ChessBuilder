@@ -1,9 +1,10 @@
-from collections import Counter,defaultdict
+from collections import Counter,defaultdict,OrderedDict
+import threading
 from datetime import datetime,timedelta,timezone
 from statistics import mean
 import chess
 from fastapi import APIRouter,HTTPException
-from chessbuilder.db import connect
+from chessbuilder.db import connect,db_path
 from chessbuilder.review import filters,select_job,get_analyses,metrics,METRIC_VERSION
 
 router=APIRouter(prefix="/api")
@@ -132,8 +133,19 @@ def parse_day(value):
     try:return datetime.strptime(value,"%Y-%m-%d")
     except ValueError:raise HTTPException(422,"Data inválida")
 
+_cache=OrderedDict()
+_cache_lock=threading.RLock()
+
+@router.get("/dashboard/revision")
+def dashboard_revision():
+    with connect() as c:return {"revision":c.execute("SELECT revision FROM dashboard_revision WHERE id=1").fetchone()[0]}
+
 @router.get("/dashboard")
 def dashboard(source:str|None=None,speed:str|None=None,account_id:int|None=None,start:str|None=None,end:str|None=None):
+    with _cache_lock:
+        return _dashboard(source,speed,account_id,start,end)
+
+def _dashboard(source,speed,account_id,start,end):
     a,b=parse_day(start),parse_day(end)
     if a and b and a>b:raise HTTPException(422,"Período inválido")
     where,args=filters(source=source or "nonhistorical",speed=speed,account_id=account_id,start=start,end=end)
@@ -143,6 +155,10 @@ def dashboard(source:str|None=None,speed:str|None=None,account_id:int|None=None,
         return [{**dict(r),"account_id":account_id,"player_color":links.get(r["id"])} for r in rows]
     with connect() as c:
         c.execute("BEGIN")
+        revision=c.execute("SELECT revision FROM dashboard_revision WHERE id=1").fetchone()[0]
+        key=(str(db_path()),revision,source,speed,account_id,start,end)
+        if key in _cache:
+            _cache.move_to_end(key);return _cache[key]
         rows=c.execute("SELECT g.* FROM games g"+where+" ORDER BY g.played_at IS NULL,g.played_at,g.id",args).fetchall()
         result=summarize_history(perspective(c,rows),c)
         if a and b:
@@ -152,4 +168,7 @@ def dashboard(source:str|None=None,speed:str|None=None,account_id:int|None=None,
             previous=c.execute("SELECT g.* FROM games g"+w+" ORDER BY g.played_at IS NULL,g.played_at,g.id",p).fetchall()
             s=summarize_history(perspective(c,previous),c)
             result["previous"]={"start":prev_start,"end":prev_end,"total":s["total"],"accuracy":s["accuracy"],"outcomes":s["outcomes"],"conversion":s["conversion"]}
+    result["revision"]=revision
+    _cache[key]=result
+    while len(_cache)>8:_cache.popitem(last=False)
     return result

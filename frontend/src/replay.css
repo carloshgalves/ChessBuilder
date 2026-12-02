@@ -7,3 +7,29 @@
 .cb-board{position:relative}.board-arrows{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:6}.free-analysis .replay-stage .board{max-width:720px}.explore-candidate{padding:12px 0;border-top:1px solid #333d4c}.explore-candidate>span{float:right;color:#aab4c4;font-size:12px}.free-analysis button[aria-current=step]{background:#365578;outline:1px solid #91c6ff}.free-analysis .panel button{max-width:100%;overflow-wrap:anywhere;white-space:normal}
 
 .strategic-boards{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px}.strategic-boards>div{min-width:0}.strategic-boards p{font-size:12px;overflow-wrap:anywhere}
+
+/* Compact review workspace, independent of global card sizing. */
+.review-workspace .review-grid{grid-template-columns:minmax(0,1.65fr) minmax(290px,1fr);align-items:start;gap:16px}
+.review-workspace .replay-stage{max-width:min(760px,calc(100vh - 170px));width:100%;margin-inline:auto}
+.review-workspace .replay-player-strip{min-height:42px;padding:5px 9px;margin:4px 0;background:var(--panel,#24272c)}
+.review-workspace .replay-clock strong{font-size:1rem;padding:3px 8px;min-width:66px}
+.review-workspace .review-side{min-width:0}.review-workspace .review-pane .panel{padding:8px}
+.review-workspace .replay-moves{max-height:clamp(260px,54vh,620px)}
+.review-workspace .replay-move-row{min-height:27px;grid-template-columns:30px minmax(0,1fr) minmax(0,1fr);gap:1px}
+.review-workspace .replay-move-cell{padding:3px 6px;font-size:13px}.review-workspace .replay-time{font-size:11px}
+.review-workspace .replay-controls{display:flex;justify-content:space-between;gap:4px}.review-workspace .replay-controls button{padding:5px 8px}
+.review-workspace .review-pane[hidden]{display:none!important}
+.chart-readout{font-size:13px;min-height:2.3em;margin:5px 0;font-variant-numeric:tabular-nums}
+.critical-comment{border-left:3px solid #d9a34c;padding:8px 10px;background:#d9a34c14}
+.game-report th{text-align:left;font-weight:500}.game-report td{text-align:right;font-variant-numeric:tabular-nums}.game-report small{opacity:.7}
+.opening-result-bar{display:flex;min-width:95px;height:22px;border-radius:4px;overflow:hidden}
+.opening-result-bar span{display:grid;place-items:center;font-size:10px;overflow:hidden;white-space:nowrap}
+.opening-result-bar [data-result="0"]{background:#e5e5e5;color:#222}.opening-result-bar [data-result="1"]{background:#888;color:#fff}.opening-result-bar [data-result="2"]{background:#343434;color:#fff}
+.position-explorer{overflow-x:auto}.position-explorer input{max-width:100%}
+@media(max-width:950px){.review-workspace .review-grid{grid-template-columns:1fr}.review-workspace .replay-stage{max-width:min(100%,680px)}}
+
+.integrated-analysis .analysis-layout{display:grid;grid-template-columns:minmax(0,1.65fr) minmax(280px,1fr);gap:20px;align-items:start}
+.analysis-stage{width:100%;max-width:min(850px,calc(100vh - 145px));margin:0 auto;min-width:0}.analysis-board-row{display:flex;gap:7px;align-items:stretch}.analysis-board-row .board{flex:1;min-width:0;max-width:none}.analysis-eval{flex:0 0 34px;position:relative;overflow:hidden;background:#f0efea;border-radius:4px;color:#222;align-self:stretch;min-height:80px}.analysis-eval>div{background:#292b2e;width:100%;transition:height .15s ease}.analysis-eval>span{position:absolute;left:0;right:0;top:50%;transform:translateY(-50%);background:#000b;color:white;text-align:center;font-size:11px;font-weight:700;padding:5px 1px;overflow-wrap:anywhere}.analysis-navigation{justify-content:center;align-items:center;margin:12px 0}.analysis-navigation button{min-width:42px}.analysis-mainline{max-height:42vh;overflow:auto;display:flex;gap:4px;flex-wrap:wrap;align-content:start}.analysis-mainline button{min-width:74px}.analysis-side{min-width:0}.analysis-side .panel button{margin:2px}.focus-analysis .analysis-layout{grid-template-columns:1fr}.focus-analysis .analysis-stage{max-width:min(100%,calc(100vh - 115px),1100px)}.workspace:has(.focus-analysis){grid-template-columns:minmax(0,1fr)}.workspace:has(.focus-analysis)>aside,.workspace:has(.focus-analysis) .app-topbar{display:none}.workspace:has(.focus-analysis) main{padding:10px 16px;max-width:none}.analysis-top{justify-content:center;margin-bottom:10px}.focus-analysis .analysis-top{margin-bottom:6px}
+@media(max-width:900px){.integrated-analysis .analysis-layout{grid-template-columns:1fr}.analysis-stage{max-width:min(100%,680px)}.focus-analysis .analysis-stage{max-width:min(100%,calc(100vh - 145px))}}
+
+.replay-move-values{display:flex;align-items:center;gap:5px;flex-wrap:wrap;justify-content:flex-end;min-width:0}.replay-elapsed{font-size:11px;color:var(--muted,#aab4c4);white-space:nowrap}.review-score-strip .overall-performance{font-size:1.35rem;font-variant-numeric:tabular-nums}.review-score-strip small{display:block;font-size:.72rem;opacity:.8}

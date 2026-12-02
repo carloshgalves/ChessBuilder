@@ -5,15 +5,21 @@ from chessbuilder.db import connect, migrate
 @asynccontextmanager
 async def lifespan(app):
     migrate()
+    from chessbuilder.daily_cleanup import purge_daily
+    from chessbuilder.auto_sync import AutoSync
+    purge_daily()
+    auto_sync=AutoSync()
     from chessbuilder.engine import Worker
     from chessbuilder.history_setup import HistoricalSetup
     worker=Worker()
     historical=HistoricalSetup()
     worker.start()
     historical.start()
+    auto_sync.start()
     try:
         yield
     finally:
+        auto_sync.stop()
         historical.stop()
         worker.stop()
 
@@ -94,3 +100,12 @@ app.include_router(opening_catalog_router)
 
 from chessbuilder.bibliography import router as bibliography_router
 app.include_router(bibliography_router)
+
+from chessbuilder.explorer import router as explorer_router
+app.include_router(explorer_router)
+
+from chessbuilder.my_profile import router as my_profile_router
+app.include_router(my_profile_router)
+
+from chessbuilder.auto_sync import router as auto_sync_router
+app.include_router(auto_sync_router)
