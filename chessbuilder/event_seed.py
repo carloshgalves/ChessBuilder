@@ -121,7 +121,8 @@ if __name__=="__main__":
     parser.add_argument("--kind",choices=["world","candidates","cup","olympiad"])
     args=parser.parse_args()
     failures={}
-    for key,e in events.CATALOG.items():
+    priority={'olympiad':0,'cup':1,'candidates':2,'world':3}
+    for key,e in sorted(events.CATALOG.items(),key=lambda item:(priority[item[1]['kind']],-item[1]['year'],item[0])):
         if args.kind and args.kind!=e["kind"]:continue
         try:build(key)
         except Exception as exc:failures[key]=str(exc);print(key,"FAILED",exc,flush=True)
