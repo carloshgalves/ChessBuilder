@@ -1,6 +1,7 @@
 import pytest
+from fastapi import HTTPException
 from chessbuilder.db import migrate,connect
-from chessbuilder.events import ingest,detail,metrics,summarize,CATALOG,parse_team_ranking,reconcile_teams
+from chessbuilder.events import ingest,detail,metrics,summarize,CATALOG,parse_team_ranking,reconcile_teams,publish,catalog,EXPECTED_ROUNDS,initialize
 from chessbuilder.chess_results import Page
 
 @pytest.fixture
@@ -18,7 +19,12 @@ def test_team_grouping_alternating_colors_and_incomplete_round(local):
           pgn("2.1","A1","C1","Brazil","China","0-1"))
     assert ingest("Olympiad2024",text)==(5,0)
     assert ingest("Olympiad2024",text)==(5,0)
-    d=detail("Olympiad2024")
+    # The tiny synthetic fixture has two scheduled rounds.
+    monkeypatch = pytest.MonkeyPatch()
+    with monkeypatch.context() as m:
+        m.setitem(EXPECTED_ROUNDS,"Olympiad2024",2)
+        with connect() as conn:publish(conn,"Olympiad2024",5,0)
+        d=detail("Olympiad2024")
     assert len(d["games"])==5
     first=d["matches"][0]
     assert (first["a"],first["b"],first["score_a"],first["score_b"])==("Brazil","Spain",3,1)
@@ -30,6 +36,7 @@ def test_team_grouping_alternating_colors_and_incomplete_round(local):
 def test_cup_groups_multiple_games_per_match(local):
     text=pgn("1.1","A","B","","","1-0")+pgn("1.2","B","A","","","1/2-1/2","1. d4 d5")+pgn("2.1","A","C","","","1-0","1. c4 e5")
     ingest("WorldCup2023",text)
+    with connect() as conn:publish(conn,"WorldCup2023",3,0)
     matches=detail("WorldCup2023")["matches"]
     assert len(matches)==2
     assert (matches[0]["score_a"],matches[0]["score_b"],matches[0]["games"])==(1.5,.5,2)
@@ -49,3 +56,32 @@ def test_official_ranking_separate_from_observed():
     assert s["teams"][0]["official"]["match_points"]==14
     assert s["teams"][0]["official"]["wins"]==7
     assert s["teams"][0]["games"]==0 and s["teams"][0]["match_points"]==0
+
+def test_partial_import_is_not_visible_even_if_games_exist(local,monkeypatch):
+    monkeypatch.setitem(EXPECTED_ROUNDS,"Olympiad2024",3)
+    raw=pgn("1.1","A","B","Brazil","Spain","1-0")
+    ingest("Olympiad2024",raw)
+    with connect() as c:
+        assert publish(c,"Olympiad2024",1,0)=="incomplete"
+    row=next(e for e in catalog() if e["key"]=="Olympiad2024")
+    assert not row["available"] and row["imported"]==0 and row["preparing_count"]==1
+    with pytest.raises(HTTPException) as error:detail("Olympiad2024")
+    assert error.value.status_code==409
+    ingest("Olympiad2024",pgn("2.1","A","C","Brazil","China","1-0")+pgn("3.1","D","A","England","Brazil","0-1"))
+    with connect() as c:publish(c,"Olympiad2024",3,0)
+    row=next(e for e in catalog() if e["key"]=="Olympiad2024")
+    assert row["available"] and row["imported"]==3 and row["round_count"]==3
+    assert len(detail("Olympiad2024")["games"])==3
+    with connect() as c:c.execute("UPDATE event_imports SET status='running' WHERE event_key='Olympiad2024'")
+    with pytest.raises(HTTPException):detail("Olympiad2024")
+
+def test_automatic_preparation_reuses_completed_source(local,monkeypatch):
+    from chessbuilder import events
+    raw=pgn("1.1","A","B","","","1-0").encode()
+    monkeypatch.setattr(events,"fetch_source",lambda key,stop:raw)
+    first=events.prepare("WorldCup2023")
+    assert first["accepted"]==1
+    def no_network(*args,**kwargs):raise AssertionError("Published event must not fetch again")
+    monkeypatch.setattr(events,"fetch_source",no_network)
+    assert events.prepare("WorldCup2023")["game_count"]==1
+    assert len(detail("WorldCup2023")["games"])==1
