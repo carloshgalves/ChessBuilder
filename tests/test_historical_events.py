@@ -85,3 +85,37 @@ def test_automatic_preparation_reuses_completed_source(local,monkeypatch):
     monkeypatch.setattr(events,"fetch_source",no_network)
     assert events.prepare("WorldCup2023")["game_count"]==1
     assert len(detail("WorldCup2023")["games"])==1
+
+def test_federation_from_event_pgn_and_cached_roster(local):
+    import json
+    raw=pgn("1.1","Fier, Alexandr","Supi, Luis Paulo","","","1-0")
+    raw=raw.replace('[Result "1-0"]','[WhiteFederation "BRA"]\n[Result "1-0"]')
+    assert ingest("WorldCup2023",raw)==(1,0)
+    with connect() as conn:
+        conn.execute("INSERT INTO event_rosters VALUES(?,?,?)",("WorldCup2023",json.dumps([{"name":"Luís Paulo Supi","country":"Brazil","fide":None}]),"fixture"))
+        publish(conn,"WorldCup2023",1,0)
+    d=detail("WorldCup2023")
+    assert len(d["players"])==2
+    assert {p["country"] for p in d["players"]}=={"Brazil"}
+    assert d["games"][0]["white_country"]==d["games"][0]["black_country"]=="Brazil"
+
+def test_roster_parser_uses_edition_country_and_rejects_ambiguity():
+    from chessbuilder.event_federations import parse_roster,roster_lookup
+    html='<ol><li>Levon Aronian (ARM), 2781 (R)</li><li>Luís Paulo Supi (BRA), 2600</li></ol>'
+    lookup=roster_lookup(parse_roster(html))
+    assert lookup("Aronian, Levon")=="Armenia"
+    assert lookup("Supi, Luis Paulo")=="Brazil"
+    assert lookup("Unknown") is None
+    html='<table><tr><th>Seed</th><th>Name</th><th>Federation</th><th>FIDE Profile</th></tr><tr><td>1</td><td>Aronian, Levon</td><td>United States</td><td>13300474</td></tr></table>'
+    rows=parse_roster(html)
+    lookup=roster_lookup(rows)
+    assert lookup("Aronian, L.","13300474")=="United States"
+    assert roster_lookup(rows+[{"name":"Levon Aronian","country":"Armenia","fide":None}])("Aronian, Levon") is None
+
+def test_olympiad_country_uses_team_not_opponent(local,monkeypatch):
+    monkeypatch.setitem(EXPECTED_ROUNDS,"Olympiad2024",1)
+    ingest("Olympiad2024",pgn("1.1","A","B","Brazil","China","1-0")+pgn("1.2","C","D","China","Brazil","0-1"))
+    with connect() as c:publish(c,"Olympiad2024",2,0)
+    players=detail("Olympiad2024")["players"]
+    assert {p["name"] for p in players if p["country"]=="Brazil"}=={"A","D"}
+    assert {p["name"] for p in players if p["country"]=="China"}=={"B","C"}
