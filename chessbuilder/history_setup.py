@@ -50,14 +50,16 @@ def provision_events(stop):
     # Recent major competitions first, then older editions. No interaction triggers downloads.
     priority={"olympiad":0,"cup":1,"candidates":2,"world":3}
     keys=sorted(CATALOG,key=lambda k:(priority[CATALOG[k]["kind"]],-CATALOG[k]["year"],k))
+    # Finish local game installations before making optional statistics requests.
+    for slug in keys:
+        if stop.is_set():return
+        try:install(slug)
+        except Exception as exc:log.warning("Local event installation %s: %s",slug,exc)
     for slug in keys:
         if stop.is_set():break
         try:
             with connect() as c:
                 initialize_events(c)
-                publication=published(c,CATALOG[slug])
-            if not publication:install(slug)
-            with connect() as c:
                 publication=published(c,CATALOG[slug])
                 has_official=c.execute('SELECT 1 FROM event_official WHERE event_key=?',(slug,)).fetchone()
             if not publication:continue
