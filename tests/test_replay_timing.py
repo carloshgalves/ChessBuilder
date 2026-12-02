@@ -27,10 +27,9 @@ def test_missing_clocks_and_black_start(tmp_path,monkeypatch):
 def test_daily_and_missing_clock_no_inference(tmp_path,monkeypatch):
     monkeypatch.setenv("CHESSBUILDER_DATA_DIR",str(tmp_path));migrate()
     raw='[TimeControl "300+5"]\n\n1. e4 {[%clk 0:05:00]} e5 2. Nf3 {[%clk 0:04:50]} Nc6 3. Bb5 Bc5 4. O-O {[%clk 0:04:30]} *'
-    g,p=next(parse(raw));store(g,p,"chess.com","daily",meta={"speed":"daily"})
-    assert all(x["elapsed_seconds"] is None for x in detail(1)["moves"])
+    g,p=next(parse(raw));assert not store(g,p,"chess.com","daily",meta={"speed":"daily"})
     store(g,p,"chess.com","rapid",meta={"speed":"rapid"})
-    m=detail(2)["moves"]
+    m=detail(1)["moves"]
     assert m[2]["elapsed_seconds"]==15 and m[6]["elapsed_seconds"] is None
 
 def test_timing_recovers_from_pgn_and_enriches_identical_reimport(tmp_path,monkeypatch):
