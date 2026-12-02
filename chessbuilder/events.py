@@ -12,6 +12,9 @@ from chessbuilder.training import digest
 import chess.pgn
 import io
 import json
+import hashlib
+from pathlib import Path
+from chessbuilder.db import db_path
 from chessbuilder.chess_results import client as cr_client,get_page,event_url,number,normalized
 
 router=APIRouter(prefix="/api/events")
@@ -44,12 +47,14 @@ CREATE TABLE IF NOT EXISTS event_records(
  round_label TEXT,white_team TEXT,black_team TEXT,white_fide TEXT,black_fide TEXT,
  PRIMARY KEY(event_key,game_id));
 CREATE TABLE IF NOT EXISTS event_official(event_key TEXT PRIMARY KEY,payload TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS event_publications(event_key TEXT PRIMARY KEY, game_count INTEGER NOT NULL, round_count INTEGER NOT NULL, source_hash TEXT, coverage TEXT NOT NULL, version INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS event_imports(
  event_key TEXT PRIMARY KEY,status TEXT NOT NULL,accepted INTEGER NOT NULL DEFAULT 0,
  rejected INTEGER NOT NULL DEFAULT 0,error TEXT);
 """
 def initialize(c):
-    c.executescript(SCHEMA)
+    for sql in SCHEMA.split(";"):
+        if sql.strip():c.execute(sql)
 
 def entry(key):
     if key not in CATALOG:raise HTTPException(404,"Edição não catalogada")
@@ -65,13 +70,14 @@ def tags(h):
     return (field(h,"Round"),field(h,"WhiteTeam"),field(h,"BlackTeam"),
             field(h,"WhiteFideId","WhiteFIDEId"),field(h,"BlackFideId","BlackFIDEId"))
 
-def ingest(key,pgn):
+def ingest(key,pgn,stop=None):
     e=entry(key);accepted=rejected=0
     with connect() as c:
         initialize(c)
         c.execute("INSERT OR IGNORE INTO historical_corpora(edition,provenance,expected_games) VALUES(?,?,?)",(key,e["url"],e["expected"]))
         cid=c.execute("SELECT id FROM historical_corpora WHERE edition=? AND provenance=?",(key,e["url"])).fetchone()[0]
     for game,raw in parse(pgn):
+        if stop is not None and stop.is_set():raise InterruptedError("Provisionamento interrompido")
         h=game.headers
         if is_daily(control=h.get("TimeControl"),event=h.get("Event")):continue
         if h.get("Result") not in ("1-0","0-1","1/2-1/2") or game.errors or field(h,"White") is None or field(h,"Black") is None:
@@ -218,52 +224,138 @@ def summarize(e,rows):
     teams.sort(key=lambda t:(-t["match_points"],-t["points"],t["name"]))
     return dict(players=players,teams=teams,matches=matches,unassigned=unassigned)
 
+PROVISION_VERSION=1
+EXPECTED_ROUNDS={k:11 for k,v in CATALOG.items() if v["format"]=="team"}
+
+def local_count(c,e):
+    return c.execute("""SELECT COUNT(DISTINCT h.game_id) FROM historical_corpora hc
+      JOIN historical_entries h ON h.corpus_id=hc.id WHERE hc.edition=? AND hc.provenance=?""",(e["key"],e["url"])).fetchone()[0]
+
+def published(c,e,count=None):
+    count=local_count(c,e) if count is None else count
+    p=c.execute("SELECT * FROM event_publications WHERE event_key=?",(e["key"],)).fetchone()
+    s=c.execute("SELECT status FROM event_imports WHERE event_key=?",(e["key"],)).fetchone()
+    if p and s and s[0] in ("ready","warnings") and p["version"]==PROVISION_VERSION and p["game_count"]==count and count>0:return dict(p)
+    return None
+
+def publish(c,key,accepted,rejected,source_hash=None,warning=None):
+    """Publish only after the complete import, never during the row-by-row write."""
+    e=entry(key);rows=get_rows(c,key)
+    count=len(rows)
+    rounds={stage(g["round_label"]) for g in rows if stage(g["round_label"]) is not None}
+    expected=EXPECTED_ROUNDS.get(key)
+    notes=[]
+    if rejected:notes.append(f"{rejected} registros rejeitados")
+    if warning:notes.append(warning)
+    if e["expected"] and count<e["expected"]:notes.append(f"{count}/{e['expected']} partidas esperadas")
+    if expected and not set(range(1,expected+1)).issubset(rounds):notes.append(f"{len(rounds & set(range(1,expected+1)))}/{expected} rodadas identificadas")
+    if e["format"]=="team":
+        summary=summarize(e,rows)
+        if summary["unassigned"]:notes.append(f"{summary['unassigned']} partidas sem equipe/rodada")
+        official=c.execute("SELECT payload FROM event_official WHERE event_key=?",(key,)).fetchone()
+        if official:
+            roster=json.loads(official[0]);observed={normalized(t["name"]):t for t in summary["teams"]}
+            missing=0
+            for o in roster:
+                t=observed.get(normalized(o["name"])) or observed.get(normalized(o["federation"]))
+                if o.get("matches") and (not t or t["complete_matches"]<o["matches"]):missing+=1
+            if missing:notes.append(f"{missing} equipes com cobertura PGN inferior ao número oficial de confrontos")
+        else:notes.append("Classificação oficial indisponível")
+    if not count:raise ValueError("Nenhuma partida válida")
+    coverage="partial" if notes else "source"
+    c.execute("INSERT OR REPLACE INTO event_publications VALUES(?,?,?,?,?,?)",(key,count,len(rounds),source_hash,coverage,PROVISION_VERSION))
+    c.execute("INSERT OR REPLACE INTO event_imports VALUES(?,?,?,?,?)",(key,"warnings" if notes else "ready",accepted,rejected," · ".join(notes) or None))
+    return coverage
+
 @router.get("")
 def catalog():
     with connect() as c:
         initialize(c)
-        counts={r[0]:r[1] for r in c.execute("SELECT hc.edition,COUNT(DISTINCT h.game_id) FROM historical_corpora hc JOIN historical_entries h ON h.corpus_id=hc.id GROUP BY hc.edition")}
+        c.execute("BEGIN" if not c.in_transaction else "SELECT 1")
         statuses={r["event_key"]:dict(r) for r in c.execute("SELECT * FROM event_imports")}
-    return [dict(e,imported=counts.get(k,0),status=statuses.get(k,{}).get("status","pending"),error=statuses.get(k,{}).get("error")) for k,e in sorted(CATALOG.items(),key=lambda p:-p[1]["year"])]
+        counts={(r[0],r[1]):r[2] for r in c.execute("SELECT hc.edition,hc.provenance,COUNT(DISTINCT h.game_id) FROM historical_corpora hc JOIN historical_entries h ON h.corpus_id=hc.id GROUP BY hc.edition,hc.provenance")}
+        result=[]
+        for k,e in sorted(CATALOG.items(),key=lambda p:-p[1]["year"]):
+            count=counts.get((k,e["url"]),0);p=published(c,e,count)
+            s=statuses.get(k,{})
+            status=s.get("status","pending")
+            if not p and status in ("ready","warnings"):status="pending"
+            result.append(dict(e,imported=p["game_count"] if p else 0,preparing_count=count,status=status,
+                               available=bool(p),coverage=p["coverage"] if p else None,
+                               round_count=p["round_count"] if p else None,expected_rounds=EXPECTED_ROUNDS.get(k),error=s.get("error")))
+        return result
 
 @router.get("/{key}")
 def detail(key:str):
     e=entry(key)
     with connect() as c:
-        initialize(c);rows=get_rows(c,key)
+        initialize(c)
+        if not c.in_transaction:c.execute("BEGIN")
         state=c.execute("SELECT * FROM event_imports WHERE event_key=?",(key,)).fetchone()
+        p=published(c,e)
+        if not p:raise HTTPException(409,"Edição em preparação automática ou ainda não validada. Nenhuma estatística parcial será exibida.")
+        rows=get_rows(c,key)
         official=c.execute("SELECT payload FROM event_official WHERE event_key=?",(key,)).fetchone()
     summary=reconcile_teams(summarize(e,rows),json.loads(official[0]) if official else [])
-    return dict(event=e,games=rows,**summary,official_loaded=bool(official),import_status=dict(state) if state else None)
+    return dict(event=e,games=rows,**summary,official_loaded=bool(official),import_status=dict(state) if state else None,publication=p,expected_rounds=EXPECTED_ROUNDS.get(key))
 
 LOCK=threading.Lock()
-@router.post("/{key}/download")
-def download(key:str):
+def cache_path(key):
+    path=db_path().parent/"event_sources"
+    path.mkdir(parents=True,exist_ok=True)
+    return path/(key+".pgn")
+
+def fetch_source(key,stop=None):
+    e=entry(key);path=cache_path(key)
+    if path.is_file() and path.stat().st_size<=40_000_000:return path.read_bytes()
+    data=bytearray()
+    with httpx.stream("GET",e["url"],timeout=45,follow_redirects=False,headers={"User-Agent":"ChessBuilder/0.1"}) as res:
+        res.raise_for_status()
+        for chunk in res.iter_bytes():
+            if stop is not None and stop.is_set():raise InterruptedError("Provisionamento interrompido")
+            data.extend(chunk)
+            if len(data)>40_000_000:raise ValueError("Arquivo acima do limite")
+    if b"[White " not in data or b"[Black " not in data:raise ValueError("Fonte não contém PGN")
+    tmp=path.with_suffix(".tmp");tmp.write_bytes(data);tmp.replace(path)
+    return bytes(data)
+
+def prepare(key,stop=None,refresh=False):
     e=entry(key)
-    if not LOCK.acquire(blocking=False):raise HTTPException(409,"Outra edição está sendo importada.")
-    try:
+    with LOCK:
+        if stop is not None and stop.is_set():return None
         with connect() as c:
             initialize(c)
+            p=published(c,e)
+            if p and not refresh:return p
+            c.execute("DELETE FROM event_publications WHERE event_key=?",(key,))
             c.execute("INSERT OR REPLACE INTO event_imports(event_key,status) VALUES(?,'running')",(key,))
-        data=bytearray()
-        with httpx.stream("GET",e["url"],timeout=45,follow_redirects=False,headers={"User-Agent":"ChessBuilder/0.1"}) as res:
-            res.raise_for_status()
-            for chunk in res.iter_bytes():
-                data.extend(chunk)
-                if len(data)>40_000_000:raise ValueError("Arquivo acima do limite")
-        try:pgn=data.decode("utf-8-sig")
-        except UnicodeDecodeError:pgn=data.decode("latin-1")
-        accepted,rejected=ingest(key,pgn)
-        if not accepted:raise ValueError("Nenhuma partida válida")
-        warning=None
-        if key in CR_IDS:
-            try:
-                official=official_ranking(key)
-                with connect() as c:c.execute("INSERT OR REPLACE INTO event_official VALUES(?,?)",(key,json.dumps(official,ensure_ascii=False)))
-            except (httpx.HTTPError,ValueError) as exc:warning="Classificação oficial indisponível: "+str(exc)[:300]
-        with connect() as c:c.execute("UPDATE event_imports SET status=?,accepted=?,rejected=?,error=? WHERE event_key=?",("warnings" if rejected or warning else "ready",accepted,rejected,warning,key))
-        return {"accepted":accepted,"rejected":rejected}
-    except Exception as exc:
-        with connect() as c:c.execute("UPDATE event_imports SET status='failed',error=? WHERE event_key=?",(str(exc)[:500],key))
-        raise HTTPException(502,"Falha ao obter edição: "+str(exc)) from exc
-    finally:LOCK.release()
+        try:
+            if refresh:cache_path(key).unlink(missing_ok=True)
+            data=fetch_source(key,stop)
+            try:pgn=data.decode("utf-8-sig")
+            except UnicodeDecodeError:pgn=data.decode("latin-1")
+            accepted,rejected=ingest(key,pgn,stop)
+            if stop is not None and stop.is_set():raise InterruptedError("Provisionamento interrompido")
+            if not accepted:raise ValueError("Nenhuma partida válida")
+            warning=None
+            if key in CR_IDS:
+                try:
+                    official=official_ranking(key)
+                    with connect() as c:c.execute("INSERT OR REPLACE INTO event_official VALUES(?,?)",(key,json.dumps(official,ensure_ascii=False)))
+                except (httpx.HTTPError,ValueError) as exc:warning="Classificação oficial indisponível: "+str(exc)[:300]
+            with connect() as c:
+                c.execute("BEGIN IMMEDIATE")
+                coverage=publish(c,key,accepted,rejected,hashlib.sha256(data).hexdigest(),warning)
+            return {"accepted":accepted,"rejected":rejected,"coverage":coverage}
+        except InterruptedError:
+            with connect() as c:c.execute("UPDATE event_imports SET status='pending' WHERE event_key=?",(key,))
+            return None
+        except Exception as exc:
+            with connect() as c:c.execute("UPDATE event_imports SET status='failed',error=? WHERE event_key=?",(str(exc)[:500],key))
+            raise
+
+# The interactive API no longer starts expensive network imports.
+@router.post("/{key}/download")
+def download(key:str):
+    entry(key)
+    raise HTTPException(409,"O acervo é preparado automaticamente pelo serviço histórico.")
