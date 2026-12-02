@@ -238,7 +238,7 @@ def triangle_turn(image,region):
     except ImportError:return None
     w,h=image.size;side=region.width*w
     x=round((region.x+region.width)*w);y=round(region.y*h);bottom=round((region.y+region.height)*h)
-    pad=max(3,round(side*.11));depth=max(5,round(side*.12))
+    pad=max(3,round(side*.18));depth=max(5,round(side*.12))
     found=set()
     for edge,expected in ((y,"b"),(bottom,"w")):
         top=max(0,edge-depth if expected=="w" else edge-round(depth*.18))
