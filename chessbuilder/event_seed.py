@@ -70,10 +70,12 @@ def install(key,root=ROOT):
               SELECT e.event_key,gm.new_id,e.round_label,e.white_team,e.black_team,e.white_fide,e.black_fide FROM seed.event_records e JOIN seed_game_map gm ON gm.old_id=e.game_id WHERE e.event_key=?""",(key,))
             c.execute("""INSERT OR REPLACE INTO main.event_game_federations
               SELECT e.event_key,gm.new_id,e.white_country,e.black_country FROM seed.event_game_federations e JOIN seed_game_map gm ON gm.old_id=e.game_id WHERE e.event_key=?""",(key,))
-            c.execute("INSERT OR IGNORE INTO main.event_rosters SELECT * FROM seed.event_rosters WHERE event_key=?",(key,))
-            c.execute("INSERT OR IGNORE INTO main.event_official SELECT * FROM seed.event_official WHERE event_key=?",(key,))
+            c.execute("INSERT OR REPLACE INTO main.event_rosters SELECT * FROM seed.event_rosters WHERE event_key=?",(key,))
+            c.execute("INSERT OR REPLACE INTO main.event_official SELECT * FROM seed.event_official WHERE event_key=?",(key,))
             count=events.local_count(c,e)
             if count<meta["games"]:raise ValueError("Acervo local incompleto após instalação")
+            playable=sum(bool(g["playable"]) for g in events.get_rows(c,key))
+            if playable<meta.get("playable",1):raise ValueError("Faltam lances após instalação do snapshot")
             coverage=events.publish(c,key,count,meta["rejected"],meta["sha256"])
             if coverage=="incomplete":raise ValueError("Snapshot não cobre as rodadas esperadas")
     return True
@@ -132,12 +134,15 @@ if __name__=="__main__":
     import argparse
     parser=argparse.ArgumentParser()
     parser.add_argument("--kind",choices=["world","candidates","cup","olympiad"])
+    parser.add_argument("--year",type=int)
+    parser.add_argument("--output",type=Path,default=ROOT)
     args=parser.parse_args()
     failures={}
     priority={'olympiad':0,'cup':1,'candidates':2,'world':3}
     for key,e in sorted(events.CATALOG.items(),key=lambda item:(priority[item[1]['kind']],-item[1]['year'],item[0])):
         if args.kind and args.kind!=e["kind"]:continue
-        try:build(key)
+        if args.year and args.year!=e["year"]:continue
+        try:build(key,args.output)
         except Exception as exc:failures[key]=str(exc);print(key,"FAILED",exc,flush=True)
     print(json.dumps(failures,ensure_ascii=False))
     if failures:raise SystemExit(1)
