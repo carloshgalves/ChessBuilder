@@ -32,13 +32,15 @@ for year in (1950,1953,1956,1959,1962,1965,1968,1971,1974,1977,1980,1983,1985,19
 for year in (2005,2007,2009,2011,2013,2015,2021,2023):
     key="WorldCup"+str(year)
     register(key,"cup","Copa do Mundo "+str(year),year,PGN+key+".pgn",format="knockout")
+for year in (2017,2019):
+    register("WorldCup"+str(year),"cup","Copa do Mundo "+str(year),year,TWIC+"wcup"+str(year)[-2:]+".pgn",format="knockout")
 register("WorldCup2025","cup","Copa do Mundo 2025",2025,TWIC+"wcup25.pgn",format="knockout")
 for section,suffix,label in (("open","","Aberta"),("women","w","Feminina")):
     register("Candidates2026"+suffix,"candidates","Candidatos 2026 · "+label,2026,TWIC+("wchcand26.pgn" if not suffix else "wchwcand26.pgn"),section,expected=56)
     for year in (2014,2016,2018,2022,2024,2026):
         register("Olympiad"+str(year)+suffix,"olympiad","Olimpíada "+str(year)+" · "+label,year,TWIC+"olym"+suffix+str(year)[-2:]+".pgn",section,"team",4)
 
-CR_IDS={"Olympiad2022":653631,"Olympiad2022w":653632,"Olympiad2024":967173,"Olympiad2024w":967172,"Olympiad2026":1469895,"Olympiad2026w":1469896}
+CR_IDS={"Olympiad2014":140380,"Olympiad2014w":140381,"Olympiad2016":232875,"Olympiad2016w":232876,"Olympiad2018":368908,"Olympiad2018w":368909,"Olympiad2022":653631,"Olympiad2022w":653632,"Olympiad2024":967173,"Olympiad2024w":967172,"Olympiad2026":1469895,"Olympiad2026w":1469896}
 for k,tid in CR_IDS.items():CATALOG[k]["results_url"]=event_url(tid,art=0)
 
 SCHEMA="""
@@ -168,6 +170,9 @@ def parse_team_ranking(page):
     for table in page.tables:
         for i,header in enumerate(table):
             cols=[x.strip().lower().rstrip(".") for x in header]
+            if "fed" not in cols and cols.count("team")==2:
+                cols[len(cols)-1-cols[::-1].index("team")]="fed"
+            if "gms" in cols and "games" not in cols:cols[cols.index("gms")]="games"
             required=("rk","team","fed","games","tb1","tb3")
             if not all(k in cols for k in required):continue
             out=[]
@@ -188,12 +193,13 @@ def official_ranking(key):
 def reconcile_teams(summary,official):
     if not official:return summary
     by_name={normalized(t["name"]):t for t in summary["teams"]}
+    by_name.update({normalized(country(t["name"]) or t["name"]):t for t in summary["teams"]})
     for o in official:
         t=by_name.get(normalized(o["name"]))
         if t is None:
             # Only use federation codes if exactly one team has that federation.
             if sum(x["federation"]==o["federation"] for x in official)==1:
-                t=by_name.get(normalized(o["federation"]))
+                t=by_name.get(normalized(o["federation"])) or by_name.get(normalized(country(o["federation"]) or ""))
         if t is None:
             t=dict(name=o["name"],**metrics([]),matches=0,complete_matches=0,match_wins=0,match_draws=0,match_losses=0,match_points=0)
             summary["teams"].append(t)
@@ -295,6 +301,7 @@ def publish(c,key,accepted,rejected,source_hash=None,warning=None):
         else:notes.append("Classificação oficial indisponível")
     playable=sum(bool(g["playable"]) for g in rows)
     if not count or not playable:raise ValueError("Nenhuma partida com lances reproduzíveis")
+    if playable<count:notes.append(f"{playable}/{count} partidas com lances reproduzíveis")
     summary=reconcile_teams(summarize(e,rows),json.loads(official[0]) if e["format"]=="team" and official else [])
     c.execute("INSERT OR REPLACE INTO event_statistics VALUES(?,?,?)",(key,count,json.dumps(summary,ensure_ascii=False)))
     coverage="partial" if notes else "source"
@@ -355,12 +362,15 @@ def fetch_source(key,stop=None):
     e=entry(key);path=cache_path(key)
     if path.is_file() and path.stat().st_size<=40_000_000:return path.read_bytes()
     data=bytearray()
-    with httpx.stream("GET",e["url"],timeout=45,follow_redirects=False,headers={"User-Agent":"ChessBuilder/0.1"}) as res:
-        res.raise_for_status()
-        for chunk in res.iter_bytes():
-            if stop is not None and stop.is_set():raise InterruptedError("Provisionamento interrompido")
-            data.extend(chunk)
-            if len(data)>40_000_000:raise ValueError("Arquivo acima do limite")
+    urls=[e["url"]] if key!="WorldChamp2018" else [TWIC+"wch18.pgn",TWIC+"wchr18.pgn"]
+    for url in urls:
+        with httpx.stream("GET",url,timeout=45,follow_redirects=False,headers={"User-Agent":"ChessBuilder/0.1"}) as res:
+            res.raise_for_status()
+            for chunk in res.iter_bytes():
+                if stop is not None and stop.is_set():raise InterruptedError("Provisionamento interrompido")
+                data.extend(chunk)
+                if len(data)>40_000_000:raise ValueError("Arquivo acima do limite")
+        data.extend(b"\n\n")
     if b"[White " not in data or b"[Black " not in data:raise ValueError("Fonte não contém PGN")
     tmp=path.with_suffix(".tmp");tmp.write_bytes(data);tmp.replace(path)
     return bytes(data)
