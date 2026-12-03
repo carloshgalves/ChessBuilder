@@ -6,5 +6,7 @@
   "rejected": 0,
   "source": "https://www.pgnmentor.com/events/WorldCup2007.pgn",
   "source_sha256": "3a9dbd8889f86717d252b0a7fead8847b355854323178c73a59664226bf35461",
-  "sha256": "aa4f0577b88328d9238def497a59bfc59788817c5437e299bf40a378e984c2de"
+  "sha256": "aa4f0577b88328d9238def497a59bfc59788817c5437e299bf40a378e984c2de",
+  "countries_identified": 13,
+  "countries_total": 126
 }

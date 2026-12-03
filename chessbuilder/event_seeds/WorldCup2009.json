@@ -6,5 +6,7 @@
   "rejected": 0,
   "source": "https://www.pgnmentor.com/events/WorldCup2009.pgn",
   "source_sha256": "9e1486436f456ee163e4c42b6a1a88d4fe7a317181e8abc5f754c8f83765a06d",
-  "sha256": "74469e9c88df5c47d625dd06acac9bb4a2f71ca6d338c638a181d75fd7593526"
+  "sha256": "74469e9c88df5c47d625dd06acac9bb4a2f71ca6d338c638a181d75fd7593526",
+  "countries_identified": 13,
+  "countries_total": 128
 }

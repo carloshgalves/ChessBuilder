@@ -6,5 +6,7 @@
   "rejected": 0,
   "source": "https://www.pgnmentor.com/events/WorldCup2021.pgn",
   "source_sha256": "4d7ca393e57468799a0b64449c7c127e665f9d39b6473b1e39bc4a3c80fdfa98",
-  "sha256": "f070ba2d2d302ee7dd2d462586a61cd138d6ede179b41a84f158e77e60dcc174"
+  "sha256": "2bd1cfd2b1654b86eb758a2ea3bdd32ef70b9fd66ceb4dc832d6e3b81d315489",
+  "countries_identified": 51,
+  "countries_total": 198
 }

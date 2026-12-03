@@ -6,5 +6,7 @@
   "rejected": 0,
   "source": "https://www.pgnmentor.com/events/WorldCup2023.pgn",
   "source_sha256": "c714f5ffd30dfd1273b2e0b5fa30e71440177afcfd0463b946b1555b290d6f68",
-  "sha256": "1ff76ae2566e9a61ff4c29661f64812d28d310e3f665708498cfe41deeb2f506"
+  "sha256": "4f9723567cc1cd46ca5f34fa64dd8df9069231e373957eedae7b08be47f15dff",
+  "countries_identified": 72,
+  "countries_total": 204
 }
