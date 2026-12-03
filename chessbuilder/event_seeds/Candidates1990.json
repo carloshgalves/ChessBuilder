@@ -1,8 +1,10 @@
 {
   "key": "Candidates1990",
+  "bundle_version": 2,
   "games": 135,
+  "playable": 135,
   "rejected": 0,
   "source": "https://www.pgnmentor.com/events/Candidates1990.pgn",
-  "source_sha256": "f08192bb56ca39dc1ab064478a3f628bd67a1b6d057d7cb40bc83e6f6919baba",
-  "sha256": "995f3d7860234620ca5b93864995df2408d5cfda9df6a7566681ded7ae24cb27"
+  "source_sha256": "4c16630f53a7274c603f09503d637e7ab0ab108b1024ca93f5f5236e21deda05",
+  "sha256": "4058557f84eda104ecb187fbcbd1cc56abc4482189e35b50507abf59bc21cabc"
 }

@@ -1,8 +1,10 @@
 {
   "key": "WorldCup2011",
+  "bundle_version": 2,
   "games": 396,
+  "playable": 391,
   "rejected": 0,
   "source": "https://www.pgnmentor.com/events/WorldCup2011.pgn",
-  "source_sha256": "c4613af4790305b03712ba388f5826f2e0a3ab9ec0d559cc1ddb130ddfdde796",
-  "sha256": "fc3c3c94c8c6fc1de29ed376fe15a8b5c3f0457d4f63191417bddf8b13432d6e"
+  "source_sha256": "b155ca2d51a9c23df902bf2d84156af7d6e66132db40494c4fccfe9b13f94e1e",
+  "sha256": "186fbd656f016e92ef9f6c7b37dd6449fe7eb08c362a49f601abd2d5b90df103"
 }

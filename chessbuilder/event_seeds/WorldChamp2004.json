@@ -1,8 +1,10 @@
 {
   "key": "WorldChamp2004",
+  "bundle_version": 2,
   "games": 14,
+  "playable": 14,
   "rejected": 0,
   "source": "https://www.pgnmentor.com/events/WorldChamp2004.pgn",
-  "source_sha256": "f1dc467ef45844cbbaf738d3f1629accd011fa914f00a35d31fa679edab95ea8",
-  "sha256": "2073c38371c12d3067ddc9be351bad5c21591bd348aa9adf65f146096b577c38"
+  "source_sha256": "9acc1e458b162ba91c5ad89046312d9fb30460f5b06cbf7a94db2dfc7f7118f3",
+  "sha256": "ea64abe929a8dd1ca34760970b0cbaca1f31e8f79ef6568c761f3f5692b13adf"
 }

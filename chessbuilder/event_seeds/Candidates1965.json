@@ -1,8 +1,10 @@
 {
   "key": "Candidates1965",
+  "bundle_version": 2,
   "games": 63,
+  "playable": 63,
   "rejected": 0,
   "source": "https://www.pgnmentor.com/events/Candidates1965.pgn",
-  "source_sha256": "48bc43ae14b76e9ec5200d7a4c769dd459192f7a87a4c10251ab20221a4364db",
-  "sha256": "550cbf1309a03459077c543503b648e8721761865dc163426348f4576bcc43e0"
+  "source_sha256": "b57cf97527c017294a6ecbff0bdb70f5b23f483655744ee4f52546535fb81f5c",
+  "sha256": "220b4e8e8d0d463220008f12d20c90fc537cbc8d8bffa6cd42ec94b9016c4bbd"
 }

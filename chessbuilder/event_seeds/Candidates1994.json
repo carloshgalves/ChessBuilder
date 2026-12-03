@@ -1,8 +1,10 @@
 {
   "key": "Candidates1994",
+  "bundle_version": 2,
   "games": 85,
+  "playable": 85,
   "rejected": 0,
   "source": "https://www.pgnmentor.com/events/Candidates1994.pgn",
-  "source_sha256": "29e344381bc1816bc5b96ad8acd2635e90a27f01fc0adce9edcd2fb817672b1c",
-  "sha256": "c9bdae19f1b53d888824da3191a23f51933a57eaa2a844d3187fd84edf779b24"
+  "source_sha256": "2e9025f17cf182e6c0c4d46a32cf1507c716dfbfc4a0e5b20246d4bbc9247a0c",
+  "sha256": "388861e43ce6def54cae6a82fed0f570789063f649cc645270011337f0ca39c1"
 }

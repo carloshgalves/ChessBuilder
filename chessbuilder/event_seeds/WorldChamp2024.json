@@ -1,8 +1,10 @@
 {
   "key": "WorldChamp2024",
+  "bundle_version": 2,
   "games": 14,
+  "playable": 14,
   "rejected": 0,
   "source": "https://www.pgnmentor.com/events/WorldChamp2024.pgn",
-  "source_sha256": "7d3aeeee820731266afb81a8e67376b95cef181f8edff6f36df5622276dda343",
-  "sha256": "97c3f235cfbdf03cb4dad2a4edac2e95a40e6cfb7ca505ec9e3203b727b21d71"
+  "source_sha256": "2b11696a9efd8f6ea0e2767a01843ba44e43accdfff539f0c8d8276dc416695c",
+  "sha256": "3f2021bf2139a80d31312620a46f415a9c40d70d39662ff6aeedc874e622707b"
 }

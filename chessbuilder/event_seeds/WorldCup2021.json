@@ -1,8 +1,10 @@
 {
   "key": "WorldCup2021",
+  "bundle_version": 2,
   "games": 587,
+  "playable": 587,
   "rejected": 0,
   "source": "https://www.pgnmentor.com/events/WorldCup2021.pgn",
-  "source_sha256": "9a28eb1e2d473b289ec4b7dcb14ff41c86516d276fc2565a727ad1b77294c7c6",
-  "sha256": "7cda66d20fd40e50ed2d52c5c316e21751191fdc61d9c9eda4057d151b2a27d9"
+  "source_sha256": "4d7ca393e57468799a0b64449c7c127e665f9d39b6473b1e39bc4a3c80fdfa98",
+  "sha256": "f070ba2d2d302ee7dd2d462586a61cd138d6ede179b41a84f158e77e60dcc174"
 }

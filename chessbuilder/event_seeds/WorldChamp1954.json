@@ -1,8 +1,10 @@
 {
   "key": "WorldChamp1954",
+  "bundle_version": 2,
   "games": 24,
+  "playable": 24,
   "rejected": 0,
   "source": "https://www.pgnmentor.com/events/WorldChamp1954.pgn",
-  "source_sha256": "4127f8fe8e31b86f70152340f44e8876bb778aade44f81b438739a9c14c0de38",
-  "sha256": "67c22c29760897b8365b8f6edf449b8a64ee2253f85ac49975d8032e2b54f8a0"
+  "source_sha256": "3c1231e49a45b7ff8f4bf90e88a322963298d29962b23772e85c4916786ef7df",
+  "sha256": "e30051f0fc709e1285be32e14e53c7e3dddd3cc5ebc75be183ef09b0c462d090"
 }

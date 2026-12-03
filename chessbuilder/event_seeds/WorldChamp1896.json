@@ -1,8 +1,10 @@
 {
   "key": "WorldChamp1896",
+  "bundle_version": 2,
   "games": 17,
+  "playable": 17,
   "rejected": 0,
   "source": "https://www.pgnmentor.com/events/WorldChamp1896.pgn",
-  "source_sha256": "7f1d32681e8aefd5a5eb1c9dc429a118cbb327843984f8e28efb8ca5511b1baf",
-  "sha256": "95c76e671288960acc7637f9a8bccb0d37c8b48c59c0b065b1cdc7ac6321337d"
+  "source_sha256": "c5651c6ad4124131517788ef3545d99678edfe15b6f26bc7a8107a7572acac58",
+  "sha256": "5f6a5cc7405870462a81041487d482039b7f47c911cd7349758d75335fc6e585"
 }

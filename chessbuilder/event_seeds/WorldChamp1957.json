@@ -1,8 +1,10 @@
 {
   "key": "WorldChamp1957",
+  "bundle_version": 2,
   "games": 22,
+  "playable": 22,
   "rejected": 0,
   "source": "https://www.pgnmentor.com/events/WorldChamp1957.pgn",
-  "source_sha256": "45e5a0c425d0a3e912316c1ad041320c48cf962f1fc8483428deb62dee6efd39",
-  "sha256": "971213410192d62c12fe961ead0e51b98bdaa85ad5411a7d1bd8ebb9bf28304b"
+  "source_sha256": "cf7d6d1fee5375e65656ebb0b26891bec5678cae28e987418236c76d2fbdd41a",
+  "sha256": "a3062194451f6b1737102c748413af352f4ddedbe81c3c0c81b958da271a4607"
 }

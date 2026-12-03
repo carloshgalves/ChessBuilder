@@ -1,0 +1,10 @@
+{
+  "key": "Olympiad2014w",
+  "bundle_version": 2,
+  "games": 2927,
+  "playable": 2899,
+  "rejected": 0,
+  "source": "https://theweekinchess.com/assets/files/pgn/olymw14.pgn",
+  "source_sha256": "fc67137a70f541e0839dc1a0611b16ce631630845657ddf6e6d59cb6aafe089a",
+  "sha256": "de78827cb80be3dcb9daf75149708d77ebb76915eb652a1dc747433a64b4ae8b"
+}

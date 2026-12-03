@@ -1,8 +1,10 @@
 {
   "key": "WorldChamp1981",
+  "bundle_version": 2,
   "games": 18,
+  "playable": 18,
   "rejected": 0,
   "source": "https://www.pgnmentor.com/events/WorldChamp1981.pgn",
-  "source_sha256": "232f3087895c9e3d32cf168f191fe8ed975cc648fff79195420d7a65f58405be",
-  "sha256": "108a21f92187579e9dcc686e218252ee468ea9d6425988a7f2db8861135c51bf"
+  "source_sha256": "d4aff27ea3a4da939f3521457b63789defdd36ae06f7fef2d290d45a896c429e",
+  "sha256": "2fd7b6f17836ddec5c7041ab70810ed001e0eb1d0822396713a0f84618bd3c8a"
 }

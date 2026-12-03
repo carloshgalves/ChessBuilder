@@ -1,8 +1,10 @@
 {
   "key": "Candidates1985",
+  "bundle_version": 2,
   "games": 120,
+  "playable": 120,
   "rejected": 0,
   "source": "https://www.pgnmentor.com/events/Candidates1985.pgn",
-  "source_sha256": "98de2f638d63d8f55f561baa5c7b12624a729a59178b162deb63e4361f7a302f",
-  "sha256": "1c8b0d28c914337b9a931ffe14cc24a4715e046b3dff1d135cb4360695a0005d"
+  "source_sha256": "d36e2107012e842e44e48a5062f7c4fdadf643e57e63ba0ae1d0af0f13a3ebc2",
+  "sha256": "f1594f8d64559cb84197f31ab18a57ee106a820bad7ffb8fb0e601c9502b3825"
 }

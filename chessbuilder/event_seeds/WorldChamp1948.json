@@ -1,8 +1,10 @@
 {
   "key": "WorldChamp1948",
+  "bundle_version": 2,
   "games": 50,
+  "playable": 50,
   "rejected": 0,
   "source": "https://www.pgnmentor.com/events/WorldChamp1948.pgn",
-  "source_sha256": "3212112223974b4617b1d683667727a612bab18cdfa12991595da55e6848456b",
-  "sha256": "2062acacb6cfc2d0348a3d8c8330627ad381034ec293dcbe093f46d8d09aae22"
+  "source_sha256": "6b558b229c53a2510ece0508f5d33a308b7f78e371a1874e7d0b055b482fafc2",
+  "sha256": "34104bb3a5c84ae4c361be480e560ca56a76c540a34d46e42e1cc1534f7a8758"
 }

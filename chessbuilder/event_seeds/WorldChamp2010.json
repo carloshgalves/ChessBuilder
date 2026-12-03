@@ -1,8 +1,10 @@
 {
   "key": "WorldChamp2010",
+  "bundle_version": 2,
   "games": 12,
+  "playable": 12,
   "rejected": 0,
   "source": "https://www.pgnmentor.com/events/WorldChamp2010.pgn",
-  "source_sha256": "ce63c0254041f8bcf563da1090b3bdb8e51d875eecf6eb8a8de69e911608610f",
-  "sha256": "a2317638b6639d57fac6dc2ba16d4ab6aa28f4624b91bc8928665201d1b25949"
+  "source_sha256": "a5bfc8bae5985637682f07c16cd6bc961121260fbd1626da04d0eaadbd5d23cd",
+  "sha256": "99b6148b07717b37fa41390756145c245a182937416ac356605b829ce0dcc9f1"
 }

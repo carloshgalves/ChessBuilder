@@ -1,8 +1,10 @@
 {
   "key": "WorldChamp2007",
+  "bundle_version": 2,
   "games": 56,
+  "playable": 56,
   "rejected": 0,
   "source": "https://www.pgnmentor.com/events/WorldChamp2007.pgn",
-  "source_sha256": "790f559d68765b1c309cc593eaaf40cb2b6f9a37932e986f74b7b977097bceeb",
-  "sha256": "016d3fcfe5045b25fbf53c5175b3a55f1c2eebc5b65251bf48214bf9b1341e90"
+  "source_sha256": "0cfb3ec15d300fe17ab2f1d1a5f56fe3094f0cd72f343b236a6400a63b3aa8e1",
+  "sha256": "227537589526c2552ad0af266dd9d8cc1ebc4db400d566bc781ae0d6c668333f"
 }

@@ -1,8 +1,10 @@
 {
   "key": "PCAChamp1995",
+  "bundle_version": 2,
   "games": 18,
+  "playable": 18,
   "rejected": 0,
   "source": "https://www.pgnmentor.com/events/PCAChamp1995.pgn",
-  "source_sha256": "1fec53b4dacd2a6ab37e0e2ec241de308e1b286c8a4c5a2b686e321edcbe2494",
-  "sha256": "39f4c5469a9de2343bf6765826c068f22aee7471d6020b0d13cfacd638316fb5"
+  "source_sha256": "f69f0fbaa9b9efab403372dbf0083fad085be3b8a33b859d4b595b206ed4245b",
+  "sha256": "6e623f85aca314dadfe2c2f74326515c1e30935d5ce9f066f610884b53ee0e7e"
 }

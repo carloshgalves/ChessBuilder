@@ -1,8 +1,10 @@
 {
   "key": "Candidates1959",
+  "bundle_version": 2,
   "games": 112,
+  "playable": 112,
   "rejected": 0,
   "source": "https://www.pgnmentor.com/events/Candidates1959.pgn",
-  "source_sha256": "647886a894e88cc8691e0ed6ae585c733bf8412ae7fc511db3029c8d70b7e4a7",
-  "sha256": "1b0a5df3c1a7ad997a7a0175a5a67822bb35c786b02db2c05240661bc0830bac"
+  "source_sha256": "a94d523cd6dfc7b03ed0e31e1a4f581c195128ef63cd52167e3d2fb054292765",
+  "sha256": "8ab9567b864cb2d2fea8e1c800a323d2d3191620bdd1e4de2c79b5ec861507e6"
 }

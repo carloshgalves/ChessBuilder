@@ -1,8 +1,10 @@
 {
   "key": "Candidates1980",
+  "bundle_version": 2,
   "games": 74,
+  "playable": 74,
   "rejected": 2,
   "source": "https://www.pgnmentor.com/events/Candidates1980.pgn",
-  "source_sha256": "bd1bf7eef94d5b8fe7ba918999e14a43b0a6052750854ef15f9c58fdc412d6f8",
-  "sha256": "38cfd9d13f8baf607c2648e954990ed124fef71c1b3b7455a4ade4450c3d92a3"
+  "source_sha256": "7e7a06ef83a2393de73be7bbf6ebb761ca0c5118e2a47b1e93c6f7496870623f",
+  "sha256": "2d5848e106ee9b04ae54a8375bca0debe5b84108879029e4c0cb7d8c8db9994b"
 }

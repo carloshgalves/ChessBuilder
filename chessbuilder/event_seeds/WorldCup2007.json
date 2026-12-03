@@ -1,8 +1,10 @@
 {
   "key": "WorldCup2007",
+  "bundle_version": 2,
   "games": 372,
+  "playable": 371,
   "rejected": 0,
   "source": "https://www.pgnmentor.com/events/WorldCup2007.pgn",
-  "source_sha256": "314a42e98d0c1dd5949a41e915f26325e4c114705eef70851b8be34405d17b1e",
-  "sha256": "3a5fa5a8d37148f56977696e628dd8c4bf8327e973c881db8bdecbb3a8e3f422"
+  "source_sha256": "3a9dbd8889f86717d252b0a7fead8847b355854323178c73a59664226bf35461",
+  "sha256": "aa4f0577b88328d9238def497a59bfc59788817c5437e299bf40a378e984c2de"
 }

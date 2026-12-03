@@ -1,8 +1,10 @@
 {
   "key": "Candidates2013",
+  "bundle_version": 2,
   "games": 56,
+  "playable": 56,
   "rejected": 0,
   "source": "https://www.pgnmentor.com/events/Candidates2013.pgn",
-  "source_sha256": "77d4d89b93365274550a95f490a3b76baf6ce13be165d4f0677ad9144c981602",
-  "sha256": "92d449aa3239588a74693a30eb4c405c44671de8c35a93025fbc58d4248af08d"
+  "source_sha256": "7f4e62697a58f92fcaee4afce54be6c9c7f23230ed2dedd2aae1f427ba7ab9b7",
+  "sha256": "b9361ae9b39cbf92b88026dfc34e68664fe54e8da0b0b0ac532f4cdc6ae7ecbc"
 }

@@ -1,8 +1,10 @@
 {
   "key": "Candidates1988",
+  "bundle_version": 2,
   "games": 97,
+  "playable": 97,
   "rejected": 0,
   "source": "https://www.pgnmentor.com/events/Candidates1988.pgn",
-  "source_sha256": "0712b28d1e16c14ca43596d03dd56fad31da12219952cb98cf865454ff20a312",
-  "sha256": "b88b6898ca7528b2555ab38669159854e1c39a2d76b3e50d1ea5775edb869e4a"
+  "source_sha256": "9f5ee342a13590b5aaa85beafe6d5f58c5ffd20f8a77f1c37d0849380f8c532d",
+  "sha256": "350d5bfbdfbb263f72bb13d92936302cce56a2dbd834bb2092d5fc3634a456ef"
 }

@@ -1,8 +1,10 @@
 {
   "key": "WorldCup2023",
+  "bundle_version": 2,
   "games": 674,
+  "playable": 674,
   "rejected": 0,
   "source": "https://www.pgnmentor.com/events/WorldCup2023.pgn",
-  "source_sha256": "a7169274a5957607d229990a1ed75981e567f5c1692eec7803f708563cb97b57",
-  "sha256": "32d87afd2547bfb190a6cd197f72ac73e661d8eae6883ca0d1e372c4494272ea"
+  "source_sha256": "c714f5ffd30dfd1273b2e0b5fa30e71440177afcfd0463b946b1555b290d6f68",
+  "sha256": "1ff76ae2566e9a61ff4c29661f64812d28d310e3f665708498cfe41deeb2f506"
 }

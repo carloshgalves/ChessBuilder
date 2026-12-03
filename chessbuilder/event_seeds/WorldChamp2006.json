@@ -1,8 +1,10 @@
 {
   "key": "WorldChamp2006",
+  "bundle_version": 2,
   "games": 16,
+  "playable": 15,
   "rejected": 0,
   "source": "https://www.pgnmentor.com/events/WorldChamp2006.pgn",
-  "source_sha256": "e4d674437fe43d387cd321933f65cc2257ddd2a62fb427880d59bfe7cb4f7594",
-  "sha256": "cb59868ba51d6017aff4b9dca6441f8cf8838359d86814b6d43c80e7285e529f"
+  "source_sha256": "e0d2ae06c1b06acd1290c8e6392fdfca6b90077e94f5837f9eadc99ed564150b",
+  "sha256": "a52b521445ca5627c553a8a4a55959c07f307d7f8af461a11c9e72e5b6239809"
 }

@@ -1,8 +1,10 @@
 {
   "key": "Olympiad2022",
+  "bundle_version": 2,
   "games": 4069,
+  "playable": 4036,
   "rejected": 1,
   "source": "https://theweekinchess.com/assets/files/pgn/olym22.pgn",
-  "source_sha256": "67bd35681e48193560cef9602ceffbfb9890c403019764c423491c5d5dcbf3f8",
-  "sha256": "fc8fccc59fdce9096f5c4876aaf71da628fd3b9549c0ad3fd91e21faa77bf29b"
+  "source_sha256": "f46218b3b24fc190b69a5f57eb8902313d8fc42e59b7d24c21f8ecc06e3e1c0d",
+  "sha256": "a232c0127222011efc56877475726265c6dd453acc236d106d44f0d522acdf5c"
 }

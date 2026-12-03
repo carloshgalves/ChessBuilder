@@ -1,8 +1,10 @@
 {
   "key": "WorldChamp2000",
+  "bundle_version": 2,
   "games": 15,
+  "playable": 15,
   "rejected": 0,
   "source": "https://www.pgnmentor.com/events/WorldChamp2000.pgn",
-  "source_sha256": "1dcf3d75cdfadb0e859d9efd0e70d2800420666aeda663e644443a6d46a6c403",
-  "sha256": "f5787dcd6d6ab73199aabd93631ea234750ec6001d4308f47be4d36e9b396c8e"
+  "source_sha256": "8025389dfd8647d845a77a4b502c58c5099f1a475f6c7ac30c78bc6ae97d0772",
+  "sha256": "f119596de299b83c4184daadab1e1223a35707f50a11da135020b2ded4dc0679"
 }

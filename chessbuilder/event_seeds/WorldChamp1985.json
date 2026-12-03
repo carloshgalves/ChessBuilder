@@ -1,8 +1,10 @@
 {
   "key": "WorldChamp1985",
+  "bundle_version": 2,
   "games": 24,
+  "playable": 24,
   "rejected": 0,
   "source": "https://www.pgnmentor.com/events/WorldChamp1985.pgn",
-  "source_sha256": "ed6e04af408f69b9c7a27c6544ad8df545ad653510e4813c3ffb32328dc7b254",
-  "sha256": "eb66107f7fd51048efcae6577f594342753f2de22bec66ddbb2294e96665be9a"
+  "source_sha256": "bd8b363449f1fbd4179242c6ff1a81fc81bc06d8fc18aa520cfaf53c131aad5e",
+  "sha256": "c5a39954ffa5528ab3aa4055103cfe17411575695cac20f5e6a4ab959c293b70"
 }

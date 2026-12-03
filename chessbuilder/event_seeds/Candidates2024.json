@@ -1,8 +1,10 @@
 {
   "key": "Candidates2024",
+  "bundle_version": 2,
   "games": 55,
+  "playable": 55,
   "rejected": 0,
   "source": "https://www.pgnmentor.com/events/Candidates2024.pgn",
-  "source_sha256": "7d71727c7620b7960e6bd07a6269eca7824db3594c2a5785f1525f87562af868",
-  "sha256": "e76e08a42b6d289be0aa778fdb618e90e91707a5a8cfc134c43ce2de42ea90f7"
+  "source_sha256": "13477185f0d52d2a108f6241f7a30ffb09b9267583919c5f2fe51b61f9fdeac0",
+  "sha256": "b86a8c12dff1badc1c70046a81b253a46f4c474ce28fecb4d1becee4ab1dfc4f"
 }

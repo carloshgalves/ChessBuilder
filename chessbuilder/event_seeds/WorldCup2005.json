@@ -1,8 +1,10 @@
 {
   "key": "WorldCup2005",
+  "bundle_version": 2,
   "games": 474,
+  "playable": 474,
   "rejected": 0,
   "source": "https://www.pgnmentor.com/events/WorldCup2005.pgn",
-  "source_sha256": "1e625b2b4bb0b576534b9a9a405d87e1e64be9e9ded1ca3db5d7b518c1a64e23",
-  "sha256": "431bdbc1e9982cd0d6cd0aac4c3336c01de8a38a51f98a13aae66e55eebf52ff"
+  "source_sha256": "b750a92de1e582996a0bb9c1912bdfd944c63f43aea06c05953f0b12682db9a7",
+  "sha256": "8c4f79ab521d050317f92e763a53a725742c11d5f015986d533bf0a10d416703"
 }

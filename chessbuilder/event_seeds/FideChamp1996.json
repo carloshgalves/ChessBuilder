@@ -1,8 +1,10 @@
 {
   "key": "FideChamp1996",
+  "bundle_version": 2,
   "games": 18,
+  "playable": 18,
   "rejected": 0,
   "source": "https://www.pgnmentor.com/events/FideChamp1996.pgn",
-  "source_sha256": "1a2756833e3205db3a48e2e67636c2732009b51ea52ed866bdbb361177673f73",
-  "sha256": "d743cac65d69cf7002fe78b5509d15be61b40c8608155e49788eca41ab2258f9"
+  "source_sha256": "a67081a991f5ece52d041a96874a50be57415d968a5d74884398ba8dd26c8b7a",
+  "sha256": "75ae6228ec792953cec42d075be03a266444c9c23ee2caa0110fe58d2b64724f"
 }

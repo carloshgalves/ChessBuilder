@@ -1,8 +1,10 @@
 {
   "key": "Candidates1953",
+  "bundle_version": 2,
   "games": 210,
+  "playable": 210,
   "rejected": 0,
   "source": "https://www.pgnmentor.com/events/Candidates1953.pgn",
-  "source_sha256": "8c1a3c8f4a8add332c384d07faad74cbc9f15b5b13b8f47a41bed61f631d4651",
-  "sha256": "568f5d31165a355388cbb5ae4cc4b36c2f607ce7a151fa445768ab1c11fe11fc"
+  "source_sha256": "216db3b851ad7055b6756f5e11f3b3bb3b557b2f897bb41505cf2b6382e24da2",
+  "sha256": "126de039b64bc68d804e1df62c94bb6a3017ad3804b38cfaba9422a7e1a1a809"
 }

@@ -1,8 +1,10 @@
 {
   "key": "WorldChamp1910b",
+  "bundle_version": 2,
   "games": 11,
+  "playable": 11,
   "rejected": 0,
   "source": "https://www.pgnmentor.com/events/WorldChamp1910b.pgn",
-  "source_sha256": "68401cf52d93dd17be3462192bb7220e67679977a445426ad8c8e76b168346b2",
-  "sha256": "223b388e3e6456dc2f2f1212fe510fbe76951b78e57c213f70863208ea2e7d1c"
+  "source_sha256": "55b417a20727cf2734af401d21a3f5ecfddb2ee8e47fe63b67c6acc65ae6ee9c",
+  "sha256": "984b0798e0996a2880c4ec1a7113268011c5f2586d13a5fdc918eee7062d5f66"
 }
