@@ -1,0 +1,40 @@
+name: Complete offline cup federations
+on:
+  push:
+    branches: [feat/historical-events, main]
+    paths: ['.github/workflows/event-cup-metadata.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: event-seeds-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  enrich:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -e .
+      - name: Enrich existing cup SQLite bundles
+        id: enrich
+        continue-on-error: true
+        run: python -m chessbuilder.event_seed --kind cup --refresh-cup-rosters
+      - name: Publish verified updated bundles
+        if: always()
+        run: |
+          set -euo pipefail
+          git add -A chessbuilder/event_seeds
+          if ! git diff --cached --quiet; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit -m "Persist improved historical federation coverage in cup databases"
+            git pull --rebase origin "${{ github.ref_name }}"
+            git push origin HEAD:"${{ github.ref_name }}"
+          fi
+          test "${{ steps.enrich.outcome }}" = success
