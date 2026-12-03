@@ -35,7 +35,7 @@ for year in (2005,2007,2009,2011,2013,2015,2021,2023):
 register("WorldCup2025","cup","Copa do Mundo 2025",2025,TWIC+"wcup25.pgn",format="knockout")
 for section,suffix,label in (("open","","Aberta"),("women","w","Feminina")):
     register("Candidates2026"+suffix,"candidates","Candidatos 2026 · "+label,2026,TWIC+("wchcand26.pgn" if not suffix else "wchwcand26.pgn"),section,expected=56)
-    for year in (2022,2024,2026):
+    for year in (2014,2016,2018,2022,2024,2026):
         register("Olympiad"+str(year)+suffix,"olympiad","Olimpíada "+str(year)+" · "+label,year,TWIC+"olym"+suffix+str(year)[-2:]+".pgn",section,"team",4)
 
 CR_IDS={"Olympiad2022":653631,"Olympiad2022w":653632,"Olympiad2024":967173,"Olympiad2024w":967172,"Olympiad2026":1469895,"Olympiad2026w":1469896}
@@ -49,6 +49,7 @@ CREATE TABLE IF NOT EXISTS event_records(
 CREATE TABLE IF NOT EXISTS event_game_federations(event_key TEXT NOT NULL,game_id INTEGER NOT NULL REFERENCES games(id) ON DELETE CASCADE,white_country TEXT,black_country TEXT,PRIMARY KEY(event_key,game_id));
 CREATE TABLE IF NOT EXISTS event_rosters(event_key TEXT PRIMARY KEY,payload TEXT NOT NULL,source TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS event_official(event_key TEXT PRIMARY KEY,payload TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS event_statistics(event_key TEXT PRIMARY KEY, game_count INTEGER NOT NULL, payload TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS event_publications(event_key TEXT PRIMARY KEY, game_count INTEGER NOT NULL, round_count INTEGER NOT NULL, source_hash TEXT, coverage TEXT NOT NULL, version INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS event_imports(
  event_key TEXT PRIMARY KEY,status TEXT NOT NULL,accepted INTEGER NOT NULL DEFAULT 0,
@@ -251,7 +252,7 @@ def summarize(e,rows):
     teams.sort(key=lambda t:(-t["match_points"],-t["points"],t["name"]))
     return dict(players=players,teams=teams,matches=matches,unassigned=unassigned)
 
-PROVISION_VERSION=1
+PROVISION_VERSION=2
 EXPECTED_ROUNDS={k:11 for k,v in CATALOG.items() if v["format"]=="team"}
 
 def local_count(c,e):
@@ -262,7 +263,7 @@ def published(c,e,count=None):
     count=local_count(c,e) if count is None else count
     p=c.execute("SELECT * FROM event_publications WHERE event_key=?",(e["key"],)).fetchone()
     s=c.execute("SELECT status FROM event_imports WHERE event_key=?",(e["key"],)).fetchone()
-    if p and s and s[0] in ("ready","warnings") and p["version"]==PROVISION_VERSION and p["game_count"]==count and count>0:return dict(p)
+    if p and s and s[0] in ("ready","warnings") and p["version"]==PROVISION_VERSION and p["game_count"]==count and count>0 and c.execute("SELECT 1 FROM event_statistics WHERE event_key=? AND game_count=?",(e["key"],count)).fetchone():return dict(p)
     return None
 
 def publish(c,key,accepted,rejected,source_hash=None,warning=None):
@@ -292,7 +293,10 @@ def publish(c,key,accepted,rejected,source_hash=None,warning=None):
                 if o.get("matches") and (not t or t["complete_matches"]<o["matches"]):missing+=1
             if missing:notes.append(f"{missing} equipes com cobertura PGN inferior ao número oficial de confrontos")
         else:notes.append("Classificação oficial indisponível")
-    if not count:raise ValueError("Nenhuma partida válida")
+    playable=sum(bool(g["playable"]) for g in rows)
+    if not count or not playable:raise ValueError("Nenhuma partida com lances reproduzíveis")
+    summary=reconcile_teams(summarize(e,rows),json.loads(official[0]) if e["format"]=="team" and official else [])
+    c.execute("INSERT OR REPLACE INTO event_statistics VALUES(?,?,?)",(key,count,json.dumps(summary,ensure_ascii=False)))
     coverage="partial" if notes else "source"
     c.execute("INSERT OR REPLACE INTO event_publications VALUES(?,?,?,?,?,?)",(key,count,len(rounds),source_hash,coverage,PROVISION_VERSION))
     c.execute("INSERT OR REPLACE INTO event_imports VALUES(?,?,?,?,?)",(key,"warnings" if notes else "ready",accepted,rejected," · ".join(notes) or None))
@@ -327,7 +331,9 @@ def detail(key:str):
         if not p:raise HTTPException(409,"Edição em preparação automática ou ainda não validada. Nenhuma estatística parcial será exibida.")
         rows=get_rows(c,key)
         official=c.execute("SELECT payload FROM event_official WHERE event_key=?",(key,)).fetchone()
-    summary=reconcile_teams(summarize(e,rows),json.loads(official[0]) if official else [])
+        stats=c.execute("SELECT payload FROM event_statistics WHERE event_key=? AND game_count=?",(key,len(rows))).fetchone()
+        if not stats:raise HTTPException(409,"Estatísticas locais ainda não instaladas")
+        summary=json.loads(stats[0])
     return dict(event=e,games=rows,**summary,official_loaded=bool(official),import_status=dict(state) if state else None,publication=p,expected_rounds=EXPECTED_ROUNDS.get(key))
 
 def prepare_roster(key):
