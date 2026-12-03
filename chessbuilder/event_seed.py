@@ -19,10 +19,11 @@ def install(key,root=ROOT):
     e=events.entry(key)
     with connect() as c:
         events.initialize(c)
-        if events.published(c,e):return False
+        publication=events.published(c,e)
     seed=root/(key+".sqlite3.gz")
     manifest=root/(key+".json")
     if not seed.is_file() or not manifest.is_file():
+        if publication:return False
         # Existing local cache may be used, but never fetch games over HTTP.
         cache=events.cache_path(key)
         if cache.is_file():
@@ -39,6 +40,7 @@ def install(key,root=ROOT):
         return False
     meta=json.loads(manifest.read_text())
     if meta["key"]!=key or hashlib.sha256(seed.read_bytes()).hexdigest()!=meta["sha256"]:raise ValueError("Snapshot inválido: "+key)
+    if publication and publication["game_count"]>=meta["games"] and publication["source_hash"]==meta["sha256"]:return False
     with tempfile.TemporaryDirectory(dir=db_path().parent) as td:
         path=Path(td)/"seed.sqlite3"
         with gzip.open(seed,"rb") as src,path.open("wb") as dst:shutil.copyfileobj(src,dst)
@@ -72,7 +74,7 @@ def install(key,root=ROOT):
             c.execute("INSERT OR IGNORE INTO main.event_official SELECT * FROM seed.event_official WHERE event_key=?",(key,))
             count=events.local_count(c,e)
             if count<meta["games"]:raise ValueError("Acervo local incompleto após instalação")
-            coverage=events.publish(c,key,count,meta["rejected"],meta["source_sha256"])
+            coverage=events.publish(c,key,count,meta["rejected"],meta["sha256"])
             if coverage=="incomplete":raise ValueError("Snapshot não cobre as rodadas esperadas")
     return True
 
@@ -82,7 +84,9 @@ def build(key,root=ROOT):
     e=events.entry(key)
     dest=root/(key+".sqlite3.gz")
     manifest=root/(key+".json")
-    if dest.exists() and manifest.exists():return
+    if dest.exists() and manifest.exists():
+        meta=json.loads(manifest.read_text())
+        if meta.get("bundle_version")==2 and hashlib.sha256(dest.read_bytes()).hexdigest()==meta["sha256"]:return
     old=os.environ.get("CHESSBUILDER_DATA_DIR")
     try:
         with tempfile.TemporaryDirectory() as td:
@@ -101,6 +105,15 @@ def build(key,root=ROOT):
             # Optional country/official metadata must not prevent publishing the games.
             try:events.prepare_roster(key)
             except Exception as exc:log.warning("%s roster: %s",key,exc)
+            if key in events.CR_IDS:
+                try:
+                    official=events.official_ranking(key)
+                    with connect() as c:c.execute("INSERT OR REPLACE INTO event_official VALUES(?,?)",(key,json.dumps(official,ensure_ascii=False)))
+                except Exception as exc:log.warning("%s official: %s",key,exc)
+            with connect() as c:
+                events.publish(c,key,accepted,rejected,hashlib.sha256(data).hexdigest())
+                playable=sum(bool(g["playable"]) for g in events.get_rows(c,key))
+                if not playable:raise ValueError("No playable games")
             with connect() as c:
                 c.execute("PRAGMA wal_checkpoint(TRUNCATE)")
                 c.execute("PRAGMA journal_mode=DELETE")
@@ -109,7 +122,7 @@ def build(key,root=ROOT):
             with db_path().open("rb") as src,gzip.open(tmp,"wb",compresslevel=6) as dst:shutil.copyfileobj(src,dst)
             if tmp.stat().st_size>90_000_000:tmp.unlink();raise ValueError("Snapshot exceeds git file limit")
             tmp.replace(dest)
-            manifest.write_text(json.dumps(dict(key=key,games=count,rejected=rejected,source=e["url"],source_sha256=hashlib.sha256(data).hexdigest(),sha256=hashlib.sha256(dest.read_bytes()).hexdigest()),indent=2)+"\n")
+            manifest.write_text(json.dumps(dict(key=key,bundle_version=2,games=count,playable=playable,rejected=rejected,source=e["url"],source_sha256=hashlib.sha256(data).hexdigest(),sha256=hashlib.sha256(dest.read_bytes()).hexdigest()),indent=2)+"\n")
             print(key,count,"games",flush=True)
     finally:
         if old is None:os.environ.pop("CHESSBUILDER_DATA_DIR",None)
