@@ -130,19 +130,70 @@ def build(key,root=ROOT):
         if old is None:os.environ.pop("CHESSBUILDER_DATA_DIR",None)
         else:os.environ["CHESSBUILDER_DATA_DIR"]=old
 
+def refresh_cup_roster(key,root=ROOT):
+    """Enrich an existing bundle without fetching or altering its moves."""
+    e=events.entry(key)
+    if e["kind"]!="cup":raise ValueError("Only cup metadata")
+    dest=root/(key+".sqlite3.gz");manifest=root/(key+".json")
+    if not dest.is_file() or not manifest.is_file():raise ValueError("Missing event bundle")
+    meta=json.loads(manifest.read_text())
+    if hashlib.sha256(dest.read_bytes()).hexdigest()!=meta["sha256"]:raise ValueError("Invalid event bundle")
+    old=os.environ.get("CHESSBUILDER_DATA_DIR")
+    try:
+        with tempfile.TemporaryDirectory() as td:
+            os.environ["CHESSBUILDER_DATA_DIR"]=td
+            with gzip.open(dest,"rb") as src,db_path().open("wb") as out:shutil.copyfileobj(src,out)
+            migrate()
+            with connect() as c:
+                events.initialize(c)
+                before=events.summarize(e,events.get_rows(c,key))
+                old_roster=c.execute("SELECT payload,source FROM event_rosters WHERE event_key=?",(key,)).fetchone()
+            before_n=sum(bool(p.get("country")) for p in before["players"])
+            rows=events.fetch_roster(e["year"])
+            with connect() as c:
+                c.execute("INSERT OR REPLACE INTO event_rosters VALUES(?,?,?)",(key,json.dumps(rows,ensure_ascii=False),events.roster_url(e["year"])))
+                after=events.summarize(e,events.get_rows(c,key))
+                after_n=sum(bool(p.get("country")) for p in after["players"])
+                if after_n<before_n:
+                    if old_roster:c.execute("INSERT OR REPLACE INTO event_rosters VALUES(?,?,?)",(key,old_roster[0],old_roster[1]))
+                    else:c.execute("DELETE FROM event_rosters WHERE event_key=?",(key,))
+                    after_n=before_n
+                events.publish(c,key,meta["games"],meta["rejected"],meta["source_sha256"])
+            meta["countries_identified"]=after_n
+            meta["countries_total"]=len(before["players"])
+            print(key,"federations",before_n,"->",after_n,"/",len(before["players"]),flush=True)
+            if after_n>before_n or not old_roster:
+                with connect() as c:
+                    c.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+                    c.execute("PRAGMA journal_mode=DELETE")
+                    c.execute("VACUUM")
+                tmp=dest.with_suffix(".tmp")
+                with db_path().open("rb") as src,gzip.open(tmp,"wb",compresslevel=6) as out:shutil.copyfileobj(src,out)
+                if tmp.stat().st_size>90_000_000:tmp.unlink();raise ValueError("Snapshot exceeds git limit")
+                tmp.replace(dest)
+                meta["sha256"]=hashlib.sha256(dest.read_bytes()).hexdigest()
+            manifest.write_text(json.dumps(meta,indent=2)+"\n")
+    finally:
+        if old is None:os.environ.pop("CHESSBUILDER_DATA_DIR",None)
+        else:os.environ["CHESSBUILDER_DATA_DIR"]=old
+
 if __name__=="__main__":
     import argparse
     parser=argparse.ArgumentParser()
     parser.add_argument("--kind",choices=["world","candidates","cup","olympiad"])
     parser.add_argument("--year",type=int)
     parser.add_argument("--output",type=Path,default=ROOT)
+    parser.add_argument("--refresh-cup-rosters",action="store_true")
     args=parser.parse_args()
     failures={}
     priority={'olympiad':0,'cup':1,'candidates':2,'world':3}
     for key,e in sorted(events.CATALOG.items(),key=lambda item:(priority[item[1]['kind']],-item[1]['year'],item[0])):
         if args.kind and args.kind!=e["kind"]:continue
         if args.year and args.year!=e["year"]:continue
-        try:build(key,args.output)
+        if args.refresh_cup_rosters and e["kind"]!="cup":continue
+        try:
+            if args.refresh_cup_rosters:refresh_cup_roster(key,args.output)
+            else:build(key,args.output)
         except Exception as exc:failures[key]=str(exc);print(key,"FAILED",exc,flush=True)
     print(json.dumps(failures,ensure_ascii=False))
     if failures:raise SystemExit(1)
