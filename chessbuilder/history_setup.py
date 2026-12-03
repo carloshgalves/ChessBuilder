@@ -6,9 +6,8 @@ from fastapi import APIRouter
 from chessbuilder.db import connect
 from chessbuilder.champions import CHAMPIONS,fetch_champion
 from chessbuilder.historical import EDITION_IDS,fetch_edition
-from chessbuilder.events import CATALOG,published,prepare_roster,official_ranking,initialize as initialize_events
+from chessbuilder.events import CATALOG,published,initialize as initialize_events
 from chessbuilder.event_seed import install
-import json
 
 router=APIRouter(prefix="/api/historical")
 log=logging.getLogger(__name__)
@@ -50,7 +49,7 @@ def provision_events(stop):
     # Recent major competitions first, then older editions. No interaction triggers downloads.
     priority={"olympiad":0,"cup":1,"candidates":2,"world":3}
     keys=sorted(CATALOG,key=lambda k:(priority[CATALOG[k]["kind"]],-CATALOG[k]["year"],k))
-    # Finish local game installations before making optional statistics requests.
+    # Install all event games and statistics from local bundles.
     for slug in keys:
         if stop.is_set():return
         try:install(slug)
@@ -63,14 +62,6 @@ def provision_events(stop):
                 publication=published(c,CATALOG[slug])
                 has_official=c.execute('SELECT 1 FROM event_official WHERE event_key=?',(slug,)).fetchone()
             if not publication:continue
-            if CATALOG[slug]['kind']=='cup':
-                try:prepare_roster(slug)
-                except Exception as exc:log.warning('Event federation roster %s: %s',slug,exc)
-            if CATALOG[slug]['kind']=='olympiad' and not has_official:
-                try:
-                    ranking=official_ranking(slug)
-                    with connect() as c:c.execute('INSERT OR REPLACE INTO event_official VALUES(?,?)',(slug,json.dumps(ranking,ensure_ascii=False)))
-                except Exception as exc:log.warning('Event official stats %s: %s',slug,exc)
             if CATALOG[slug]['kind']=='world':
                 record(key('championships',slug),'warnings' if publication['coverage']=='partial' else 'ready',publication['game_count'])
         except Exception as exc:
