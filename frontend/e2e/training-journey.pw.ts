@@ -28,7 +28,7 @@ test('objetivo, treinador, finais e retorno ao contexto',async({page,request},te
  expect(checkboxLayout.inputX-checkboxLayout.labelX).toBeLessThan(5)
  expect(checkboxLayout.height).toBeLessThan(45)
  await page.screenshot({path:testInfo.outputPath('finais-desktop.png'),fullPage:true})
- await page.getByRole('button',{name:'Woodpecker',exact:true}).click()
+ await page.getByRole('button',{name:'Repetição',exact:true}).click()
  await expect(page.getByRole('heading',{name:'Revisar erros recentes'})).toBeVisible()
  await page.getByLabel('Últimas partidas').selectOption('50')
  await expect(page.getByLabel('Últimas partidas')).toHaveValue('50')
@@ -100,7 +100,7 @@ test('revisão de partida retorna à origem sem redirecionamento externo',async(
 
 test('áreas de treino cabem no celular e apresentam controles acessíveis',async({page},testInfo)=>{
  await page.setViewportSize({width:390,height:844})
- for(const [key,heading] of [['training','Treinamento tático'],['coach','Treinador diário'],['endgames','Treinamento de finais'],['repertoire','Repertório de aberturas'],['woodpecker','Woodpecker e revisão espaçada']]){
+ for(const [key,heading] of [['training','Treinamento tático'],['coach','Treinador diário'],['endgames','Treinamento de finais'],['repertoire','Repertório de aberturas'],['woodpecker','Repetição e revisão espaçada']]){
   await page.goto('/?page='+key)
   await expect(page.getByRole('heading',{name:heading,exact:true})).toBeVisible()
   if(key==='repertoire')await expect(page.getByRole('heading',{name:'Variantes principais'})).toBeVisible()
