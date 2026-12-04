@@ -1,0 +1,107 @@
+name: Build bundled event databases
+on:
+  push:
+    branches: [feat/historical-events, main]
+    paths: ['.github/workflows/event-seeds.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: event-seeds-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  build:
+    if: github.repository == 'carloshgalves/ChessBuilder'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      max-parallel: 5
+      matrix:
+        group: [olympiad-2026, olympiad-2024, olympiad-2022, olympiad-2018, olympiad-2016, olympiad-2014, cup, candidates, world]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -e .
+      - name: Build historical databases with statistics
+        id: build
+        shell: bash
+        run: |
+          mkdir -p build/event-seeds
+          group="${{ matrix.group }}"
+          if [[ "$group" == olympiad-* ]]; then
+            python -m chessbuilder.event_seed --kind olympiad --year "${group#olympiad-}" --output build/event-seeds
+          else
+            python -m chessbuilder.event_seed --kind "$group" --output build/event-seeds
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: seed-${{ matrix.group }}
+          path: build/event-seeds/
+          if-no-files-found: warn
+          retention-days: 7
+  publish:
+    if: always() && github.repository == 'carloshgalves/ChessBuilder'
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: seed-*
+          path: build/event-seeds
+          merge-multiple: true
+      - name: Verify binary snapshots, move coverage and stored statistics
+        run: |
+          pip install -e .
+          python - <<'PY'
+          import gzip,hashlib,json,sqlite3,tempfile,pathlib,shutil
+          from chessbuilder.events import CATALOG
+          source=pathlib.Path('build/event-seeds')
+          dest=pathlib.Path('chessbuilder/event_seeds');dest.mkdir(exist_ok=True)
+          valid=set()
+          for p in sorted(source.glob('*.json')):
+              m=json.loads(p.read_text()); key=m['key']; gz=source/(key+'.sqlite3.gz')
+              assert key in CATALOG and gz.is_file() and m['bundle_version']==2
+              assert hashlib.sha256(gz.read_bytes()).hexdigest()==m['sha256']
+              with tempfile.TemporaryDirectory() as td:
+                  db=pathlib.Path(td)/'seed.sqlite3'
+                  with gzip.open(gz,'rb') as src,db.open('wb') as dst: shutil.copyfileobj(src,dst)
+                  with sqlite3.connect(db) as c:
+                      assert c.execute('PRAGMA quick_check').fetchone()[0]=='ok'
+                      n=c.execute('SELECT COUNT(*) FROM games').fetchone()[0]
+                      playable=c.execute('SELECT COUNT(DISTINCT game_id) FROM moves').fetchone()[0]
+                      stats=c.execute('SELECT game_count,payload FROM event_statistics WHERE event_key=?',(key,)).fetchone()
+                      assert n==m['games'] and playable==m['playable'] and playable>0 and stats and stats[0]==n
+                      assert json.loads(stats[1])['players']
+              shutil.copy2(gz,dest/gz.name);shutil.copy2(p,dest/p.name);valid.add(key)
+              print(key,n,playable,flush=True)
+          assert valid, 'No valid databases generated'
+          for p in dest.glob('*.json'):
+              if not (dest/(p.stem+'.sqlite3.gz')).is_file(): p.unlink()
+          missing=set(CATALOG)-valid
+          print('Missing editions:', sorted(missing))
+          pathlib.Path('build/missing.txt').write_text('\n'.join(sorted(missing)))
+          PY
+      - name: Commit actual SQLite binaries
+        run: |
+          git add -A chessbuilder/event_seeds
+          for f in chessbuilder/event_seeds/*.sqlite3.gz; do
+            git ls-files --error-unmatch "$f" >/dev/null
+          done
+          if ! git diff --cached --quiet; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit -m "Bundle historical games, positions and statistics as verified SQLite databases"
+            git pull --rebase origin "${{ github.ref_name }}"
+            git push origin HEAD:"${{ github.ref_name }}"
+          fi
+          test ! -s build/missing.txt

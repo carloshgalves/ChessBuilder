@@ -1,0 +1,10 @@
+{
+  "key": "WorldChamp2008",
+  "bundle_version": 2,
+  "games": 11,
+  "playable": 11,
+  "rejected": 0,
+  "source": "https://www.pgnmentor.com/events/WorldChamp2008.pgn",
+  "source_sha256": "5e6a935b965153c10c9286b0fa5d19c6bf376fc5a943ddfd13bec72660ff1228",
+  "sha256": "927da2cd88df11edc1e7cdd3649b4017d2873621c5f647b64087e860c5094ada"
+}

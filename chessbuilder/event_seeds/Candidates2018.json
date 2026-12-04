@@ -1,0 +1,10 @@
+{
+  "key": "Candidates2018",
+  "bundle_version": 2,
+  "games": 56,
+  "playable": 56,
+  "rejected": 0,
+  "source": "https://www.pgnmentor.com/events/Candidates2018.pgn",
+  "source_sha256": "83f391e1ab30c9f720e632d332310fbca70ce426ee3e42ddbe089882ea87fb0c",
+  "sha256": "c2bc168bdd199b630224e9de93d45768038332d91de344f7ed4fe272f2a1f8fb"
+}

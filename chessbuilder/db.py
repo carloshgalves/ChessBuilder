@@ -44,7 +44,7 @@ def migrate(path=None):
     with connect(path) as conn:
         conn.execute("PRAGMA journal_mode=WAL")
         version = conn.execute("PRAGMA user_version").fetchone()[0]
-        if version > 12:
+        if version > 13:
             raise RuntimeError("Database schema is newer than this application")
         if version == 0:
             conn.executescript("BEGIN IMMEDIATE;"+SCHEMA+"PRAGMA user_version=1; COMMIT;")
@@ -72,6 +72,12 @@ def migrate(path=None):
 
         if version < 12:
             conn.executescript("BEGIN IMMEDIATE;"+BIBLIOGRAPHY_SCHEMA+"PRAGMA user_version=12; COMMIT;")
+        if version < 13:
+            conn.executescript("""BEGIN IMMEDIATE;
+                CREATE TABLE training_goals(id INTEGER PRIMARY KEY, name TEXT NOT NULL, system TEXT NOT NULL,
+                  category TEXT NOT NULL, target INTEGER NOT NULL, baseline INTEGER, current INTEGER,
+                  deadline TEXT, tournament_id INTEGER REFERENCES tournaments(id), created_at TEXT NOT NULL);
+                PRAGMA user_version=13; COMMIT;""")
         conn.execute("CREATE TABLE IF NOT EXISTS training_quarantine(item_id INTEGER PRIMARY KEY REFERENCES training_items(id),reason TEXT NOT NULL)")
         conn.execute("CREATE TABLE IF NOT EXISTS training_mistakes(id INTEGER PRIMARY KEY,attempt_id INTEGER NOT NULL REFERENCES training_attempts(id),ply INTEGER NOT NULL,uci TEXT NOT NULL,san TEXT NOT NULL)")
         conn.execute("CREATE TABLE IF NOT EXISTS dashboard_revision(id INTEGER PRIMARY KEY CHECK(id=1),revision INTEGER NOT NULL)")

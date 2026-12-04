@@ -1,0 +1,10 @@
+{
+  "key": "Candidates2016",
+  "bundle_version": 2,
+  "games": 56,
+  "playable": 56,
+  "rejected": 0,
+  "source": "https://www.pgnmentor.com/events/Candidates2016.pgn",
+  "source_sha256": "42ce62deffb32a594a67f5d49254381e7ddc5c8f8b7310926a429136082ba39a",
+  "sha256": "96605bdaa0eb3260338108b3f9826623ce8edf64102e9c0e8e6cc364b0d4ac47"
+}

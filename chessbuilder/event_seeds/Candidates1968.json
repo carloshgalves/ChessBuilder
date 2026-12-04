@@ -1,0 +1,10 @@
+{
+  "key": "Candidates1968",
+  "bundle_version": 2,
+  "games": 63,
+  "playable": 63,
+  "rejected": 0,
+  "source": "https://www.pgnmentor.com/events/Candidates1968.pgn",
+  "source_sha256": "c33ed168379c697ed3982fafa557372d442b4b4555f9827c3146793ce92dec2e",
+  "sha256": "f5456c0d6d7584e93b9264898f1412ef5efb04fd113a62eb7f1f180a806ab334"
+}

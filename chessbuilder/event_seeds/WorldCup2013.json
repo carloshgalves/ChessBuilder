@@ -1,0 +1,12 @@
+{
+  "key": "WorldCup2013",
+  "bundle_version": 2,
+  "games": 435,
+  "playable": 432,
+  "rejected": 0,
+  "source": "https://www.pgnmentor.com/events/WorldCup2013.pgn",
+  "source_sha256": "babdb3fff9d3a5723a06ccfbe923902b82a8a60687853fff8e05c20b1c2d9414",
+  "sha256": "5f236d34f959b57a1ac4ad295456fbf2cd7153ba39cea6f99e661e710d292568",
+  "countries_identified": 110,
+  "countries_total": 128
+}

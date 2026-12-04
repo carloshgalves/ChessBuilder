@@ -1,0 +1,10 @@
+{
+  "key": "WorldChamp1908",
+  "bundle_version": 2,
+  "games": 16,
+  "playable": 16,
+  "rejected": 0,
+  "source": "https://www.pgnmentor.com/events/WorldChamp1908.pgn",
+  "source_sha256": "2a83bf9be719982a5e40e72191428350f1c6d8d795d5a0105998b5f86689ba68",
+  "sha256": "2fd5564a3ef390e01570a93baccd1c5150ed1e8c59a20fd3807599218b0bea27"
+}

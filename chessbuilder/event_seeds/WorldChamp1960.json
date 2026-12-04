@@ -1,0 +1,10 @@
+{
+  "key": "WorldChamp1960",
+  "bundle_version": 2,
+  "games": 21,
+  "playable": 21,
+  "rejected": 0,
+  "source": "https://www.pgnmentor.com/events/WorldChamp1960.pgn",
+  "source_sha256": "757bd73815ae9d5c333dcfa94bc4ccd120f3cdd168165df8f0f129213f674bdd",
+  "sha256": "a87c6410d7cf6a7bf712cc0f6651a62cc880887870c5c356a9de3aebb9525f1b"
+}

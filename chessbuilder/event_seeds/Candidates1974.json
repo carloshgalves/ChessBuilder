@@ -1,0 +1,10 @@
+{
+  "key": "Candidates1974",
+  "bundle_version": 2,
+  "games": 80,
+  "playable": 80,
+  "rejected": 0,
+  "source": "https://www.pgnmentor.com/events/Candidates1974.pgn",
+  "source_sha256": "25014700aed2ea29b9cca514cad68c2139a7f5d9d5b81676436170cfad1893d0",
+  "sha256": "291f7e08c923023d3514420a3272d87895c85855ba8f4e657cc56b9c622eb085"
+}

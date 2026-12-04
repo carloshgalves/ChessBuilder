@@ -1,0 +1,10 @@
+{
+  "key": "WorldChamp2023",
+  "bundle_version": 2,
+  "games": 14,
+  "playable": 14,
+  "rejected": 0,
+  "source": "https://www.pgnmentor.com/events/WorldChamp2023.pgn",
+  "source_sha256": "875cf931ff2cc23d0b836c82c26e321be8c04f7ce6947ae6a40bb1d6ce8fc381",
+  "sha256": "238c3a870e37c035af752a707769ec88f0901ffb923b521e9f360a4148ae1538"
+}

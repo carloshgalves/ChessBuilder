@@ -1,0 +1,10 @@
+{
+  "key": "Candidates2020",
+  "bundle_version": 2,
+  "games": 56,
+  "playable": 56,
+  "rejected": 0,
+  "source": "https://www.pgnmentor.com/events/Candidates2020.pgn",
+  "source_sha256": "a7554f96fce9f536b01569fc23582aa34dc3d5db2fc02f41094de67c8e3bc078",
+  "sha256": "bd3d9edc75f554ad990b964b8de142589bc3375fbdf017c1175b6a9ac187f026"
+}

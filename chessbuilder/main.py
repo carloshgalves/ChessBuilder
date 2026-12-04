@@ -74,6 +74,9 @@ app.include_router(bot_router)
 from chessbuilder.tournaments import router as tournament_router
 app.include_router(tournament_router)
 
+from chessbuilder.goals import router as goals_router
+app.include_router(goals_router)
+
 from chessbuilder.explanations import router as explanation_router
 app.include_router(explanation_router)
 
@@ -109,3 +112,6 @@ app.include_router(my_profile_router)
 
 from chessbuilder.auto_sync import router as auto_sync_router
 app.include_router(auto_sync_router)
+
+from chessbuilder.events import router as events_router
+app.include_router(events_router)

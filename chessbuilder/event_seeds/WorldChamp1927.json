@@ -1,0 +1,10 @@
+{
+  "key": "WorldChamp1927",
+  "bundle_version": 2,
+  "games": 34,
+  "playable": 34,
+  "rejected": 0,
+  "source": "https://www.pgnmentor.com/events/WorldChamp1927.pgn",
+  "source_sha256": "7192454ea74f94f41c77fa107b43e27d76fbeb74954f1645864674defcd9f972",
+  "sha256": "10bdbb5e8e1d3e40cb98800d8a5578ccffd8f97d4a44bbcbfb8f60aba75b2759"
+}

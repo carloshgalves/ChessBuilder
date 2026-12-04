@@ -1,0 +1,12 @@
+{
+  "key": "WorldCup2025",
+  "bundle_version": 2,
+  "games": 667,
+  "playable": 664,
+  "rejected": 0,
+  "source": "https://theweekinchess.com/assets/files/pgn/wcup25.pgn",
+  "source_sha256": "6bc44dd6a2e707a200d0e2507bfd078d49fa680f1c00a4d2dc77a291f8280d09",
+  "sha256": "00009ef5d19a299816381e21fc56680133e6c4aeb2d1b308265ac9292e2eb510",
+  "countries_identified": 206,
+  "countries_total": 206
+}

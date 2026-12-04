@@ -1,0 +1,10 @@
+{
+  "key": "WorldChamp1934",
+  "bundle_version": 2,
+  "games": 26,
+  "playable": 26,
+  "rejected": 0,
+  "source": "https://www.pgnmentor.com/events/WorldChamp1934.pgn",
+  "source_sha256": "b83c81cfa5460a513b41820eea8c21137036acea880223531deb36a1451b015a",
+  "sha256": "bfd0da81a7d8c5071380b9d3024c9ced6839951bdc25e73e717b2abaca23eed3"
+}

@@ -1,0 +1,10 @@
+{
+  "key": "Candidates1950",
+  "bundle_version": 2,
+  "games": 104,
+  "playable": 104,
+  "rejected": 0,
+  "source": "https://www.pgnmentor.com/events/Candidates1950.pgn",
+  "source_sha256": "c06ce9edeb50081db80ef32c5a9063866abad24989e97686872890da819374d2",
+  "sha256": "d73bafb72a5c55ea5d771ca2bdcce744d3c00c29ddcd761785947f16c725ea04"
+}

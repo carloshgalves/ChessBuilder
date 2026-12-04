@@ -1,0 +1,10 @@
+{
+  "key": "FideChamp2000",
+  "bundle_version": 2,
+  "games": 345,
+  "playable": 345,
+  "rejected": 0,
+  "source": "https://www.pgnmentor.com/events/FideChamp2000.pgn",
+  "source_sha256": "3a2ef8d53a1dec6603de14442d5bcad6c407bdb17d79907d1d4627a223cb6cca",
+  "sha256": "3de9ec0e90f5ec63550cffcd6636b5501bed6fd2eb05218dad4e118539b86f07"
+}

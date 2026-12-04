@@ -1,0 +1,10 @@
+{
+  "key": "WorldChamp1987",
+  "bundle_version": 2,
+  "games": 24,
+  "playable": 24,
+  "rejected": 0,
+  "source": "https://www.pgnmentor.com/events/WorldChamp1987.pgn",
+  "source_sha256": "4f6e28b355db94fb3895f0fe01550b6787ee4b1f1bdac4316fa4a9674bf4cbe9",
+  "sha256": "298023634b71525183d66e601a90b8997a89bf3aa9e937b7ac4c42d2fb73ec98"
+}
