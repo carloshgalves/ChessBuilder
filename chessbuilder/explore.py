@@ -55,25 +55,28 @@ def position(body:Position):
 @router.post("/evaluate")
 def evaluate(body:Evaluate):
     b,root,played=reconstruct(body)
-    state=view(b,root,played)
-    if state["result"]:return {**state,"candidates":[],"engine":None,"level":body.level}
+    return {**evaluate_board(b,body.level,body.multipv),**view(b,root,played)}
+
+def evaluate_board(b,level="quick",multipv=1):
+    state=view(b,b.fen(),[])
+    if state["result"]:return {**state,"candidates":[],"engine":None,"level":level}
     path=executable()
     if not path:raise HTTPException(409,"Stockfish não localizado")
     if not ENGINE_SEARCH_LOCK.acquire(blocking=False):raise HTTPException(409,"Motor ocupado com análise em lote. Pause a fila ou tente novamente.")
     e=None
     try:
         e=chess.engine.SimpleEngine.popen_uci(path,timeout=10)
-        s=Settings(level=body.level,threads=1,hash_mb=64,multipv=body.multipv,auto_deepen=False)
+        s=Settings(level=level,threads=1,hash_mb=64,multipv=multipv,auto_deepen=False)
         e.configure({"Threads":s.threads,"Hash":s.hash_mb})
         if "UCI_ShowWDL" in e.options:e.configure({"UCI_ShowWDL":True})
         eid=identity(e,path)
         candidates=[]
-        for score in search(e,b,s,eid,multipv=min(body.multipv,b.legal_moves.count())):
+        for score in search(e,b,s,eid,multipv=min(multipv,b.legal_moves.count())):
             pv=line(b,score["pv"])
             if not pv or len(pv)!=len(score["pv"]):continue
             candidates.append({**score,"line":pv})
         if not candidates:raise HTTPException(503,"Motor não retornou variante legal")
-        return {**state,"engine":eid,"level":body.level,"candidates":candidates}
+        return {**state,"engine":eid,"level":level,"candidates":candidates}
     except (OSError,chess.engine.EngineError,TimeoutError) as exc:raise HTTPException(503,"Motor indisponível") from exc
     finally:
         try:
