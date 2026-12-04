@@ -258,3 +258,25 @@ def recognize(body:Recognition):
         stamp=now();correct=int(body.guess==v["effective"])
         c.execute("INSERT INTO training_attempts(item_id,started_at,finished_at,answers,hints,correct,elapsed_ms,status) VALUES(?,?,?,'[]',0,?,NULL,?)",(item,stamp,stamp,correct,"passed" if correct else "failed"))
     return {"graded":True,"correct":bool(correct),"evaluation":v}
+
+class HistoricalEndgame(BaseModel):
+    game_id:int=Field(ge=1)
+    ply:int=Field(ge=1)
+    goal:str=Field(pattern='^(win|draw)$')
+    remote:bool=False
+
+@router.post('/historical-prepare')
+def historical_prepare(body:HistoricalEndgame):
+    from chessbuilder.explorer import qualified_model_sql
+    from chessbuilder.tactics import phase
+    with connect() as c:
+        row=c.execute('SELECT g.white,g.black,m.fen_after FROM games g JOIN moves m ON m.game_id=g.id WHERE g.id=? AND m.ply=? AND '+qualified_model_sql(),(body.game_id,body.ply)).fetchone()
+        if not row:raise HTTPException(404,'Posição histórica qualificada não encontrada')
+        b=chess.Board(row['fen_after'])
+        if phase(b)!='endgame' or b.is_game_over():raise HTTPException(422,'Posição fora do final jogável')
+        v=exact_value(b,body.remote)
+        goal=('win' if v['effective']==1 else 'draw' if v['effective']==0 else 'survive') if v and v['effective'] is not None else body.goal
+        evidence={'title':row['white']+' × '+row['black'],'theory':'Jogue a posição da partida. Sem tablebase, o objetivo escolhido não é uma avaliação exata.','goal':goal,'remote':body.remote,'initial_value':v,'source_game':body.game_id}
+        key=f'historical-endgame-v1:{body.game_id}:{body.ply}:{goal}:{int(body.remote)}'
+        insert_item(c,'endgame',body.game_id,body.ply,None,b,'endgame_'+goal,['historical'],[],evidence,None,key)
+        return {'item_id':c.execute('SELECT id FROM training_items WHERE item_key=?',(key,)).fetchone()[0],'evaluation':v,'objective':goal}

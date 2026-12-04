@@ -5,6 +5,7 @@ test('coach session and board interaction',async({page,request})=>{
  expect(imported.ok()).toBeTruthy();
  await page.goto('/');
  await page.getByRole('button',{name:'Treinador',exact:true}).click();
+ await page.getByLabel('Recorte').selectOption('period');
  await page.getByRole('spinbutton',{name:'Minutos'}).fill('5');
  await page.getByRole('button',{name:'Montar plano'}).click();
  await page.getByRole('button',{name:'Iniciar treino',exact:true}).click();
