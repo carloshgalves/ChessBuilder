@@ -1,16 +1,17 @@
-import {afterEach,expect,it,vi} from 'vitest'
-import {fetchOpeningModelGames} from './OpeningModelGames'
+import {expect,it} from 'vitest'
+import {editModelLineUrl,modelLineUrl,variantGroups} from './OpeningModelGames'
 
-afterEach(()=>vi.unstubAllGlobals())
-
-it('searches the selected line position across the database with pagination',async()=>{
- const games=Array.from({length:4},(_,i)=>({id:i+1,white:'Jogador',black:'Oponente',result:'1-0',played_at:null,at_ply:8}))
- const fetchMock=vi.fn().mockResolvedValueOnce({ok:true,json:async()=>({fen:'position fen'})}).mockResolvedValueOnce({ok:true,json:async()=>({total:54,games})})
- vi.stubGlobal('fetch',fetchMock)
- const result=await fetchOpeningModelGames(['e2e4','e7e5'],50)
- expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({path:['e2e4','e7e5']})
- const query=new URL(fetchMock.mock.calls[1][0],'http://localhost').searchParams
- expect(Object.fromEntries(query)).toEqual({fen:'position fen',scope:'all',qualified:'true',limit:'50',offset:'50'})
- expect(result.games).toHaveLength(4)
- expect(result.total).toBe(54)
+it('groups Caro-Kann Advance variations at the shared fork in the move order',()=>{
+ const advance=['e2e4','c7c6','d2d4','d7d5','e4e5']
+ const lines=[
+  {name:'Avanço — 3...Bf5',path:[...advance,'c8f5','g1f3']},
+  {name:'Avanço — 3...c5',path:[...advance,'c6c5','d4c5']},
+  {name:'Troca',path:[...advance.slice(0,4),'e4d5']},
+ ]
+ expect(variantGroups(lines)[0]).toEqual({name:'Variante do Avanço',path:advance})
+ const href=modelLineUrl('caro-kann','Caro-Kann','Variante do Avanço',[...advance,'c8f5'],['e4','c6','d4','d5','e5','Bf5'])
+ const query=new URLSearchParams(href)
+ expect(query.get('path')).toBe([...advance,'c8f5'].join(' '))
+ expect(query.get('line')).toContain('3. e5 Bf5')
+ expect(new URLSearchParams(editModelLineUrl(href)).get('path')).toBe(query.get('path'))
 })

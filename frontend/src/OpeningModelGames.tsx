@@ -1,29 +1,66 @@
-import {useEffect,useState} from 'react'
-import {api} from './api'
+type CatalogLine={name:string,path:string[]}
+export type Variant={name:string,path:string[]}
 
-type ModelGame={id:number,white:string,black:string,result:string,played_at:string|null,at_ply:number}
-type Result={total:number,games:ModelGame[]}
-const pageSize=50
-
-export async function fetchOpeningModelGames(path:string[],offset:number){
- const position=await api<{fen:string}>('/opening-catalog/position',{method:'POST',body:JSON.stringify({path})})
- const params=new URLSearchParams({fen:position.fen,scope:'all',qualified:'true',limit:String(pageSize),offset:String(offset)})
- return api<Result>('/explorer/position?'+params)
+export function commonPrefix(paths:string[][]):string[]{
+ const [first=[]]=paths
+ let end=0
+ while(end<first.length&&paths.every(p=>p[end]===first[end]))end++
+ return first.slice(0,end)
 }
 
-export default function OpeningModelGames({path}:{path:string[]}){
- const [offset,setOffset]=useState(0),[result,setResult]=useState<Result>(),[error,setError]=useState(''),[loading,setLoading]=useState(true)
- useEffect(()=>{
-  let active=true
-  setLoading(true);setError('');setResult(undefined)
-  fetchOpeningModelGames(path,offset).then(data=>{if(active)setResult(data)}).catch(e=>{if(active)setError(String(e))}).finally(()=>{if(active)setLoading(false)})
-  return()=>{active=false}
- },[path,offset])
- return <div><h3>Partidas modelo da variante</h3>
-  {loading?<p role="status">Buscando partidas nesta posição…</p>:error?<p role="alert">Não foi possível consultar as partidas: {error}</p>:result&&<>
-   <p>{result.total} {result.total===1?'partida encontrada':'partidas encontradas'} nesta posição no acervo de campeões ou GMs.</p>
-   {result.games.map(g=><p key={g.id}><a href={'?game='+g.id+'&ply='+g.at_ply+'&return_to='+encodeURIComponent('?page=repertoire')}>{g.white} × {g.black}</a> · {g.result} · {g.played_at?.slice(0,10)||'Data desconhecida'}</p>)}
-   {result.total>pageSize&&<div className="toolbar"><button disabled={offset===0} onClick={()=>setOffset(n=>Math.max(0,n-pageSize))}>Partidas anteriores</button><span>{offset+1}–{Math.min(offset+pageSize,result.total)} de {result.total}</span><button disabled={offset+pageSize>=result.total} onClick={()=>setOffset(n=>n+pageSize)}>Próximas partidas</button></div>}
-  </>}
+export function variantGroups(lines:CatalogLine[]):Variant[]{
+ const grouped=new Map<string,string[][]>()
+ for(const line of lines){
+  const name=line.name.split(' — ')[0]
+  const group=grouped.get(name)||[]
+  group.push(line.path)
+  grouped.set(name,group)
+ }
+ return Array.from(grouped,([key,paths])=>{
+  // Stop at the branch point, before any example continuation attached to the variant.
+  const prefix=commonPrefix(paths)
+  const others=Array.from(grouped).filter(([other])=>other!==key).flatMap(([,moves])=>moves)
+  const shared=others.reduce((depth,other)=>Math.max(depth,commonPrefix([prefix,other]).length),0)
+  const path=paths.length>1||!others.length?prefix:prefix.slice(0,shared+1)
+  return {name:key==='Avanço'?'Variante do Avanço':key,path}
+ })
+}
+
+export function moveLabel(san:string,ply:number){
+ return Math.floor(ply/2)+1+(ply%2?'… ':'. ')+san
+}
+
+export function modelLineUrl(family:string,familyName:string,variant:string,path:string[],sans:string[]){
+ const moves=sans.map((san,i)=>i%2?san:moveLabel(san,i)).join(' ')
+ const line=[familyName,variant,moves].filter(Boolean).join(' · ')
+ const query=new URLSearchParams({page:'repertoire',view:'models',family,path:path.join(' '),line})
+ if(variant)query.set('variant',variant)
+ return '?'+query
+}
+
+export function editModelLineUrl(search:string){
+ const current=new URLSearchParams(search), next=new URLSearchParams({page:'repertoire',view:'lines'})
+ for(const key of ['family','variant','path']){
+  const value=current.get(key)
+  if(value)next.set(key,value)
+ }
+ return '?'+next
+}
+
+type Props={
+ family:string,familyName:string,variants:Variant[],variant:string,path:string[],sans:string[],
+ branches:{uci:string,san:string}[],busy:boolean,onVariant:(variant:Variant|undefined)=>void
+}
+export default function OpeningModelGames({family,familyName,variants,variant,path,sans,branches,busy,onVariant}:Props){
+ return <div>
+  <label>Variante<select disabled={busy} value={variant} onChange={e=>onVariant(variants.find(v=>v.name===e.target.value))}>
+   <option value="">Todas as variantes</option>{variants.map(v=><option key={v.name}>{v.name}</option>)}
+  </select></label>
+  {sans.length>0&&<p>{sans.map((san,i)=>i%2?san:moveLabel(san,i)).join(' ')}</p>}
+  {branches.length>0&&<><h3>Escolha a continuação</h3><div className="toolbar">
+   {branches.map(({uci,san})=><button key={uci} disabled={busy} onClick={()=>location.assign(modelLineUrl(family,familyName,variant,[...path,uci],[...sans,san]))}>{moveLabel(san,path.length)}</button>)}
+  </div></>}
+  <p>Você também pode jogar uma sequência no tabuleiro.</p>
+  <button className="primary-action" disabled={busy||!path.length} onClick={()=>location.assign(modelLineUrl(family,familyName,variant,path,sans))}>Ver partidas desta linha</button>
  </div>
 }

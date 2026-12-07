@@ -138,3 +138,13 @@ def model_positions(phase_name:str=Query(pattern="^(middlegame|endgame)$"),limit
                     found.append({**dict(g),"ply":m["ply"],"fen":m["fen_after"],"topics":topics});break
             if len(found)>offset+limit:break
         return {"has_more":len(found)>offset+limit,"games":found[offset:offset+limit],"offset":offset,"limit":limit}
+
+
+@router.get("/thematic-games")
+def thematic_games(phase: str, topic: str, color: str = "", player: str = "",
+                   path: str = Query("", max_length=3072), scope: str = "masters", exercise: bool = False,
+                   limit: int = Query(20, ge=1, le=100), offset: int = Query(0, ge=0)):
+    from chessbuilder.thematic_games import find_games
+
+    return find_games(phase, topic, scope=scope, color=color, player=player,
+                      path=path, limit=limit, offset=offset, exercise=exercise)

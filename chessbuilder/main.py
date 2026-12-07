@@ -11,6 +11,9 @@ async def lifespan(app):
     auto_sync=AutoSync()
     from chessbuilder.engine import Worker
     from chessbuilder.history_setup import HistoricalSetup
+    from chessbuilder.thematic_games import StudyIndexer
+    study=StudyIndexer()
+    study.start()
     worker=Worker()
     historical=HistoricalSetup()
     worker.start()
@@ -22,6 +25,7 @@ async def lifespan(app):
         auto_sync.stop()
         historical.stop()
         worker.stop()
+        study.stop()
 
 app = FastAPI(title="Chess Builder", lifespan=lifespan)
 
