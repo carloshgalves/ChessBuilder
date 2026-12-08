@@ -11,6 +11,9 @@ async def lifespan(app):
     auto_sync=AutoSync()
     from chessbuilder.engine import Worker
     from chessbuilder.history_setup import HistoricalSetup
+    from chessbuilder.book_batches import BookBatchWorker
+    book_batches=BookBatchWorker()
+    book_batches.start()
     worker=Worker()
     historical=HistoricalSetup()
     worker.start()
@@ -22,6 +25,7 @@ async def lifespan(app):
         auto_sync.stop()
         historical.stop()
         worker.stop()
+        book_batches.stop()
 
 app = FastAPI(title="Chess Builder", lifespan=lifespan)
 
@@ -67,6 +71,9 @@ app.include_router(historical_router)
 
 from chessbuilder.books import router as book_router
 app.include_router(book_router)
+
+from chessbuilder.book_batches import router as book_batch_router
+app.include_router(book_batch_router)
 
 from chessbuilder.bots import router as bot_router
 app.include_router(bot_router)
