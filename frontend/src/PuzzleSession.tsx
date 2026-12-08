@@ -20,6 +20,8 @@ type Attempt = {
   positions: string[]
   invalid_reason?: string
   completion_reason?: string
+  solution_source?: 'author' | 'engine' | null
+  solution_page?: number | null
   title?: string | null
   id: number
   item: ExerciseItem
@@ -49,7 +51,7 @@ type Attempt = {
   objective?: string
   theory?: string
   move_feedback?: { san: string; outcome: string | null }
-  evidence?: { historical_san?: string; note?: string }
+  evidence?: { historical_san?: string; note?: string; material_id?: number }
 }
 type Props = {
   ids: number[]
@@ -507,7 +509,9 @@ export default function PuzzleSession({
                 ? '✕ Não é esse lance. Tente novamente.'
                 : active
                   ? a.feedback === 'correct'
-                    ? '✓ Muito bem. Continue a sequência.'
+                    ? a.item.source === 'book' && moves.length > 1
+                      ? 'O adversário jogou ' + moves[moves.length - 1] + '. Sua vez.'
+                      : '✓ Muito bem. Continue a sequência.'
                     : a.objective
                       ? 'Jogue até alcançar o objetivo.'
                       : 'Encontre o melhor lance.'
@@ -590,6 +594,11 @@ export default function PuzzleSession({
           ) : (
             <>
               {!!a.solution_san?.length && <h3>Solução</h3>}
+              {a.solution_source === 'engine' && <p>Variante do Stockfish</p>}
+              {a.solution_source === 'author' && a.solution_page && a.evidence?.material_id && (
+                <p><a href={'/api/books/' + a.evidence.material_id + '/pdf#page=' + a.solution_page}
+                      target="_blank" rel="noreferrer">Solução do livro · página {a.solution_page} do PDF</a></p>
+              )}
               {a.solution_san?.map((pv, i) => (
                 <button
                   key={i}

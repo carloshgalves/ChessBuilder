@@ -12,6 +12,7 @@ import chess.engine
 from fastapi import APIRouter,HTTPException,Query
 from fastapi.responses import FileResponse,PlainTextResponse
 from pydantic import BaseModel,Field
+from chessbuilder.book_lines import engine_exercise_lines, playable_lines
 from chessbuilder.db import connect,db_path
 from chessbuilder.importer import parse
 from chessbuilder.training import insert_item,digest,equivalent,ADJUDICATION_LOCK
@@ -115,20 +116,23 @@ def ocr_page(mid:int,page:int,refresh:bool=False):
         c.execute("CREATE TABLE IF NOT EXISTS book_ocr_pages(material_id INTEGER NOT NULL REFERENCES book_materials(id),page INTEGER NOT NULL,text TEXT NOT NULL,PRIMARY KEY(material_id,page))")
         prior=c.execute("SELECT text FROM book_ocr_pages WHERE material_id=? AND page=?",(mid,page)).fetchone()
         if prior and not refresh:return {"page":page,"ocr_text":prior[0],"cached":True}
-    exe=shutil.which("tesseract")
-    if not exe:raise HTTPException(503,"Instale Tesseract OCR localmente: sudo apt install tesseract-ocr tesseract-ocr-por")
     from chessbuilder.diagrams import render
-    out=io.BytesIO();render(mid,page).save(out,format="PNG")
-    try:
-        langs=subprocess.run([exe,"--list-langs"],capture_output=True,text=True,timeout=10,check=True).stdout.splitlines()
-        selected="+".join(x for x in ("eng","por","spa","fra","deu") if x in langs)
-        args=[exe,"stdin","stdout","--psm","3"]+(["-l",selected] if selected else [])
-        result=subprocess.run(args,input=out.getvalue(),capture_output=True,timeout=90,check=True)
-    except (subprocess.SubprocessError,OSError) as exc:raise HTTPException(502,"OCR falhou ou excedeu o tempo limite") from exc
-    text=result.stdout.decode("utf-8",errors="replace")[:100000]
+    text=ocr_image(render(mid,page))
     with connect() as c:
         c.execute("INSERT INTO book_ocr_pages VALUES(?,?,?) ON CONFLICT(material_id,page) DO UPDATE SET text=excluded.text",(mid,page,text))
     return {"page":page,"ocr_text":text,"cached":False}
+
+def ocr_image(image, *, psm=3):
+    exe=shutil.which("tesseract")
+    if not exe:raise HTTPException(503,"Instale Tesseract OCR localmente: sudo apt install tesseract-ocr tesseract-ocr-por")
+    out=io.BytesIO();image.save(out,format="PNG")
+    try:
+        langs=subprocess.run([exe,"--list-langs"],capture_output=True,text=True,timeout=10,check=True).stdout.splitlines()
+        selected="+".join(x for x in ("eng","por","spa","fra","deu") if x in langs)
+        args=[exe,"stdin","stdout","--psm",str(psm)]+(["-l",selected] if selected else [])
+        result=subprocess.run(args,input=out.getvalue(),capture_output=True,timeout=90,check=True)
+    except (subprocess.SubprocessError,OSError) as exc:raise HTTPException(502,"OCR falhou ou excedeu o tempo limite") from exc
+    return result.stdout.decode("utf-8",errors="replace")[:100000]
 
 def ordered_candidates(c,mid,reviewed=False):
     condition=" AND b.status IN ('position','approved')" if reviewed else ""
@@ -163,19 +167,27 @@ def parse_lines(board,raw):
             except ValueError:raise HTTPException(422,"Lance ilegal ou ambíguo: "+token)
             if m not in b.legal_moves:raise HTTPException(422,"Lance ilegal")
             pv.append(m.uci());b.push(m)
-        if not pv or len(pv)%2==0:raise HTTPException(422,"Cada solução deve terminar em lance do jogador")
+        if not pv:raise HTTPException(422,"Informe ao menos um lance na solução")
         result.append(pv)
     return result
-def engine_lines(b):
+
+def book_position_analyses(boards):
     path=executable()
     if not path:raise HTTPException(409,"Stockfish não configurado")
     if not ADJUDICATION_LOCK.acquire(blocking=False):raise HTTPException(409,"Motor ocupado")
     e=None
     try:
         e=chess.engine.SimpleEngine.popen_uci(path,timeout=10);e.configure({"Threads":1,"Hash":32})
-        scores=[serialize(x,b.turn) for x in e.analyse(b,chess.engine.Limit(nodes=180000,time=2),multipv=min(3,b.legal_moves.count()))]
-        if not scores or (scores[0].get("depth") or 0)<10:raise HTTPException(409,"Busca insuficiente")
-        return [s for s in scores if equivalent(scores[0],s) and s["pv"] and legal_line(b,s["pv"])]
+        options=[]
+        for board in boards:
+            if not board.is_valid() or board.is_game_over(claim_draw=True):
+                continue
+            scores=[serialize(x,board.turn) for x in e.analyse(board,chess.engine.Limit(nodes=100000,time=1.5),multipv=min(3,board.legal_moves.count()))]
+            if not scores or (scores[0].get("depth") or 0)<10:
+                continue
+            verified=[s for s in scores if equivalent(scores[0],s) and s["pv"] and legal_line(board,s["pv"])]
+            if verified:options.append((board,scores,verified))
+        return options
     except (OSError,chess.engine.EngineError,TimeoutError) as exc:raise HTTPException(503,"Motor indisponível") from exc
     finally:
         try:
@@ -184,34 +196,127 @@ def engine_lines(b):
                 except Exception:e.close()
         finally:ADJUDICATION_LOCK.release()
 
+def other_turn(board):
+    other = board.copy(stack=False)
+    other.turn = not board.turn
+    other.ep_square = None
+    return other
+
+def book_score(line):
+    mate = line["mate"]
+    if mate is not None:
+        return 10000 if mate > 0 else -10000
+    return line["cp"]
+
+def engine_book_position(b, automatic=False):
+    options = book_position_analyses([b, other_turn(b)] if automatic else [b])
+    if not options:
+        raise HTTPException(409,"Nenhuma posição legal com busca suficiente")
+
+    def rank(option):
+        _, scores, _ = option
+        score = book_score(scores[0])
+        alternative = book_score(scores[1]) if len(scores) > 1 else score
+        gap = min(600, max(0, score - alternative))
+        defense = score >= -100 and alternative < -200
+        return score >= -100, score >= 10000, int(defense)*200 + gap + min(600, max(-100, score))
+
+    board, _, verified = max(options, key=rank)
+    return board, verified
+
+def infer_book_turn(board):
+    """Suggest a turn when exactly one side has a clear tactical opportunity."""
+    try:
+        options = book_position_analyses([board, other_turn(board)])
+    except HTTPException:
+        return None
+    if len(options) != 2:
+        return None
+
+    best_by_turn = {position.turn: book_score(scores[0]) for position, scores, _ in options}
+    choices = []
+    for position, scores, _ in options:
+        best = best_by_turn[position.turn]
+        # Both searches report scores from the perspective of the side to move.
+        without_move = -best_by_turn[not position.turn]
+        alternative = book_score(scores[1]) if len(scores) > 1 else None
+        clear_move = alternative is not None and best - alternative >= 100
+        wins_advantage = (
+            best >= 150 and without_move <= 50 and best - without_move >= 150
+            and (clear_move or position.legal_moves.count() == 1)
+        )
+        saves_equality = (
+            abs(best) <= 70 and without_move <= -150 and best - without_move >= 150
+            and alternative is not None and alternative <= -150
+        )
+        if wins_advantage or saves_equality:
+            choices.append("w" if position.turn else "b")
+    return choices[0] if len(choices) == 1 else None
+
+def engine_lines(b):
+    return engine_book_position(b)[1]
+
 class Review(BaseModel):
     fen:str=Field(min_length=1,max_length=120)
     author_lines:list[str]=Field(default_factory=list,max_length=30)
     solution_page:int|None=Field(default=None,ge=1)
-    mode:str=Field(pattern="^(author|engine|hybrid)$")
+    mode:str=Field(pattern="^(auto|author|engine|hybrid)$")
     themes:list[str]=Field(default_factory=list,max_length=12)
     note:str=Field(default="",max_length=3000)
     approved:bool=False
+    auto_side: bool = False
 
 @router.post("/candidates/{cid}/review")
 def review(cid:int,body:Review):
+    return review_candidate(cid, body)
+
+def review_candidate(cid, body, *, require_current=False):
     try:b=chess.Board(body.fen)
     except ValueError:raise HTTPException(422,"FEN inválida")
-    if not b.is_valid() or b.is_game_over(claim_draw=True):raise HTTPException(422,"Posição inválida ou encerrada")
+    if body.mode=="auto":
+        author_lines, solution_page = body.author_lines, body.solution_page
+        if not author_lines and not body.auto_side:
+            from chessbuilder.book_solutions import find_book_solution
+
+            with connect() as c:
+                row = dict(candidate(c,cid))
+            if solution_page:
+                row["solution_page"] = solution_page
+            if found := find_book_solution(row,b):
+                solution_page, lines = found
+                author_lines = [" ".join(line) for line in lines]
+        body = body.model_copy(update={
+            "mode": "author" if author_lines else "engine",
+            "author_lines": author_lines,
+            "solution_page": solution_page if author_lines else None,
+        })
+    if body.auto_side and (body.mode!="engine" or body.author_lines):
+        raise HTTPException(422,"O lado automático está disponível para exercícios do motor")
+    if not body.auto_side and (not b.is_valid() or b.is_game_over(claim_draw=True)):raise HTTPException(422,"Posição inválida ou encerrada")
     author=parse_lines(b,body.author_lines)
     if body.mode in ("author","hybrid") and not author:raise HTTPException(422,"Informe a solução do autor")
-    motor=engine_lines(b) if body.mode in ("engine","hybrid") else []
+    if body.auto_side:b,motor=engine_book_position(b,automatic=True)
+    else:motor=engine_lines(b) if body.mode in ("engine","hybrid") else []
     motor_pv=[x["pv"] for x in motor];motor_roots={pv[0] for pv in motor_pv}
     difference=bool(author and motor and any(pv[0] not in motor_roots for pv in author))
-    if body.mode=="author":accepted=author
-    else:accepted=[[pv[0]] for pv in motor_pv]
+    if author:
+        accepted = playable_lines(author)
+        endings = {" ".join(line): "author" for line in accepted}
+    else:
+        accepted, endings = engine_exercise_lines(b, motor_pv)
     if not accepted:raise HTTPException(409,"Nenhuma solução validada")
     with connect() as c:
         c.execute("BEGIN IMMEDIATE");r=candidate(c,cid);m=material(c,r["material_id"])
+        if body.auto_side or require_current:
+            if r["status"]=="approved" and r["item_id"]:
+                return {"item_id":r["item_id"],"author_lines":json.loads(r["author_lines"]),
+                        "engine_lines":json.loads(r["engine_lines"]),"different":False,"approved":True}
+            if r["fen"]!=body.fen:raise HTTPException(409,"Posição alterada durante a análise")
         if body.solution_page and m["format"]=="pdf" and body.solution_page>m["pages"]:raise HTTPException(422,"Página de solução inexistente")
         item=None
         if body.approved:
-            evidence={"material_id":m["id"],"book_title":m["title"],"provenance":m["provenance"],"page":r["page"],"solution_page":body.solution_page,"author_lines":author,"engine_lines":motor_pv,"different":difference,"mode":body.mode,"note":body.note}
+            evidence={"material_id":m["id"],"book_title":m["title"],"provenance":m["provenance"],"page":r["page"],"solution_page":body.solution_page,"author_lines":author,"engine_lines":motor_pv,"different":difference,"mode":body.mode,"note":body.note,
+                      "solution_source":"author" if author else "engine","solution_endings":endings}
             k=digest(["book-v1",cid,b.fen(),accepted,evidence]);insert_item(c,"book",None,None,None,b,"book_"+body.mode,body.themes or ["book"],accepted,evidence,None,k)
             item=c.execute("SELECT id FROM training_items WHERE item_key=?",(k,)).fetchone()[0]
             c.execute("UPDATE training_items SET active=1 WHERE id=?",(item,))
@@ -268,7 +373,10 @@ def generate_reviewed(mid:int):
         if row["status"]=="approved" and row["item_id"]:
             ids.append(row["item_id"]);continue
         try:
-            result=review(row["id"],Review(fen=row["fen"],mode="engine",approved=True,note=row["note"]))
+            body=Review(fen=row["fen"],mode="auto",approved=True,note=row["note"],
+                        author_lines=[" ".join(line) for line in json.loads(row["author_lines"])],
+                        solution_page=row["solution_page"])
+            result=review_candidate(row["id"],body,require_current=True)
             if result["item_id"]:ids.append(result["item_id"])
         except HTTPException as exc:errors.append({"id":row["id"],"message":str(exc.detail)})
     return {"item_ids":ids,"errors":errors}

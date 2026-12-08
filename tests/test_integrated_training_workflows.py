@@ -38,9 +38,32 @@ def test_fill_page_saves_review_draft_not_exercise(tmp_path,monkeypatch):
     monkeypatch.setattr(diagrams,"suggest_regions",lambda *a:[{"x":.1,"y":.2,"width":.4,"height":.3,"score":2}])
     monkeypatch.setattr(diagrams,"generic_templates",lambda:[])
     monkeypatch.setattr(diagrams,"extract_cells",lambda *a:[])
-    monkeypatch.setattr(diagrams,"classify",lambda *a,**kw:{"fen":chess.STARTING_FEN,"uncertain":["a8"],"legal_shape":True,"approved":False,"matches":[]})
+    monkeypatch.setattr(diagrams,"classify",lambda *a,**kw:{
+        "fen":chess.STARTING_FEN,"uncertain":["a8"],"legal_shape":True,"approved":False,"matches":[],
+        "turn_detected":None,"turn_source":"unknown","valid_turns":["w","b"],
+    })
     diagrams.fill_page(mid,1,diagrams.AutoFill())
     row=books.candidates(mid)[0]
     assert row["fen"]==chess.STARTING_FEN and row["status"]=="draft" and "a8" in row["note"]
     assert not row["item_id"]
     assert books.generate_reviewed(mid)["item_ids"]==[]
+
+
+def test_generate_reviewed_preserves_the_confirmed_turn(tmp_path, monkeypatch):
+    from chessbuilder import books
+
+    monkeypatch.setenv("CHESSBUILDER_DATA_DIR", str(tmp_path))
+    migrate()
+    fen = "7k/8/8/8/8/4K3/3Q4/8 b - - 0 1"
+    mid = books.import_material(books.Import(title="Teste", provenance="local", format="fen", content=fen))["id"]
+    cid = books.candidates(mid)[0]["id"]
+    books.validate_position(cid, books.PositionReview(fen=fen))
+
+    def analyse(board, automatic=False):
+        assert board.turn == chess.BLACK and not automatic
+        return board, [{"pv": ["h8h7"], "cp": -900}]
+
+    monkeypatch.setattr(books, "engine_book_position", analyse)
+    result = books.generate_reviewed(mid)
+    assert len(result["item_ids"]) == 1 and not result["errors"]
+    assert books.export_fen(cid) == fen
