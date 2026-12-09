@@ -1,0 +1,10 @@
+{
+  "key": "WorldChamp2018",
+  "bundle_version": 2,
+  "games": 15,
+  "playable": 15,
+  "rejected": 0,
+  "source": "https://www.pgnmentor.com/events/WorldChamp2018.pgn",
+  "source_sha256": "e16bfbec987aed09397f0b5916b3218fb075f6ab53dac68f920f5e9ffd9ee038",
+  "sha256": "3982af9f0c3df8fcf5c6f8a680bf175c3c940c05b73ee351fc7a8aad0d5e98f5"
+}

@@ -1,0 +1,10 @@
+{
+  "key": "Olympiad2016w",
+  "bundle_version": 2,
+  "games": 2927,
+  "playable": 2913,
+  "rejected": 1,
+  "source": "https://theweekinchess.com/assets/files/pgn/olymw16.pgn",
+  "source_sha256": "cd9d2af0dd23f7c381ace844235c52ad90dce364ee520a571e8b82a5de8d7277",
+  "sha256": "1e6027bbbd52c433f9419e1a29ff94a468c3f8e7d7c84da47102db3425bb60b1"
+}

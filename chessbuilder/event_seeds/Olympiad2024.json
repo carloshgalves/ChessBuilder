@@ -1,0 +1,10 @@
+{
+  "key": "Olympiad2024",
+  "bundle_version": 2,
+  "games": 4064,
+  "playable": 4038,
+  "rejected": 0,
+  "source": "https://theweekinchess.com/assets/files/pgn/olym24.pgn",
+  "source_sha256": "a0a982c36cf9fe29dd71eeb976540ff5d0d17162a328e2061ac358157d70ca0f",
+  "sha256": "2cad797818452c23dce8fad775757a5f2afc5d6556521a2bdde43c1d80f468cf"
+}

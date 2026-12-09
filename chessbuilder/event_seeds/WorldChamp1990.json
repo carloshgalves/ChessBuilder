@@ -1,0 +1,10 @@
+{
+  "key": "WorldChamp1990",
+  "bundle_version": 2,
+  "games": 24,
+  "playable": 24,
+  "rejected": 0,
+  "source": "https://www.pgnmentor.com/events/WorldChamp1990.pgn",
+  "source_sha256": "eed3971c08a7da777f965b5bb915f715cf24fc86ff41f8e42181184a7f89e440",
+  "sha256": "4d78df12e0248b3b99e66691fcbf0945686193bd65348f609bc0ead08f36e7cf"
+}

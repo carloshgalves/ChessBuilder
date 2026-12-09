@@ -49,11 +49,22 @@ def sync_reviews(c):
 
 @router.get("/due")
 def due(source:str|None=None,limit:int=Query(100,ge=1,le=500)):
+    # Materialize complete lines for repertoires that already have opening
+    # exercises. Existing attempts and schedules remain intact.
+    from chessbuilder.repertoire import prepare,Prepare
+    with connect() as c:
+        repertoire_ids=[r[0] for r in c.execute("""SELECT DISTINCT json_extract(evidence,'$.repertoire_id')
+            FROM training_items WHERE source='opening' AND active=1
+            AND json_extract(evidence,'$.repertoire_id') IS NOT NULL""")]
+    for rid in repertoire_ids:
+        prepare(rid,Prepare(mode="line"))
     with connect() as c:
         c.execute("BEGIN IMMEDIATE");sync_reviews(c)
         rows=c.execute("""SELECT t.id,t.source,t.kind,t.themes,s.due_at,s.interval_days,s.difficulty,s.repetitions
             FROM training_items t LEFT JOIN review_schedule s ON s.item_id=t.id
-            WHERE """+eligible_sql()+""" AND (? IS NULL OR t.source=?) AND (s.due_at IS NULL OR s.due_at<=?)
+            WHERE """+eligible_sql()+""" AND NOT (t.source='opening' AND json_extract(t.evidence,'$.repertoire_id') IS NOT NULL
+                AND COALESCE(json_extract(t.evidence,'$.mode'),'')!='full_line')
+            AND (? IS NULL OR t.source=?) AND (s.due_at IS NULL OR s.due_at<=?)
             ORDER BY s.due_at IS NULL,s.due_at,t.id LIMIT ?""",(source,source,now(),limit)).fetchall()
         return [{**dict(r),"themes":json.loads(r["themes"]),"new":r["due_at"] is None} for r in rows]
 
@@ -61,6 +72,36 @@ class Collection(BaseModel):
     name:str=Field(min_length=1,max_length=120)
     item_ids:list[int]=Field(min_length=1,max_length=1000)
     order_mode:str=Field(default="fixed",pattern="^(fixed|shuffle)$")
+
+class RecentCollection(BaseModel):
+    name:str=Field(min_length=1,max_length=120)
+    games:int=Field(default=20,ge=1,le=200)
+    size:int=Field(default=20,ge=1,le=200)
+    speed:str|None=Field(default=None,pattern="^(bullet|blitz|rapid|classical)$")
+
+@router.post("/collections/recent")
+def recent_collection(body:RecentCollection):
+    from chessbuilder.training import generate, Generate
+    if not body.name.strip():raise HTTPException(422,"Informe o nome da coleção")
+    with connect() as c:
+        games=[r[0] for r in c.execute("""SELECT id FROM games WHERE player_color IS NOT NULL
+            AND source!='historical' AND (? IS NULL OR speed=?) ORDER BY played_at DESC,id DESC LIMIT ?""",
+            (body.speed,body.speed,body.games)).fetchall()]
+    if not games:raise HTTPException(422,"Nenhuma partida pessoal encontrada no recorte")
+    result=generate(Generate(game_ids=games,limit=body.games))
+    with connect() as c:
+        rows=c.execute("""SELECT t.id,t.fen FROM training_items t JOIN games g ON g.id=t.game_id
+            WHERE t.source='personal' AND t.kind!='refutation' AND t.game_id IN ("""+','.join('?' for _ in games)+") AND "+eligible_sql()+"""
+            ORDER BY g.played_at DESC,g.id DESC,COALESCE(json_extract(t.evidence,'$.loss_pp'),0) DESC,t.id""",games).fetchall()
+    chosen=[];seen=set()
+    for row in rows:
+        key=' '.join(row['fen'].split()[:4])
+        if key not in seen:
+            chosen.append(row['id']);seen.add(key)
+        if len(chosen)>=body.size:break
+    if not chosen:raise HTTPException(422,"Nenhuma posição elegível. Analise partidas recentes em profundidade antes de gerar exercícios.")
+    collection=create_collection(Collection(name=body.name.strip(),item_ids=chosen))
+    return {**collection,"items":len(chosen),"games_selected":len(games),"generation":result}
 
 @router.post("/collections")
 def create_collection(body:Collection):

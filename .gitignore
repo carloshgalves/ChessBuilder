@@ -17,3 +17,6 @@ dist/
 # Private study materials
 *.pdf
 *.fen
+
+# Public historical snapshots, not personal databases
+!chessbuilder/event_seeds/*.sqlite3.gz

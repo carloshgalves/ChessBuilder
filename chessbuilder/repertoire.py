@@ -104,12 +104,20 @@ def prepare(rid:int,body:Prepare):
         c.execute("BEGIN IMMEDIATE")
         cur=row(c,rid)
         if digest([cur["color"],cur["pgn"]])!=version:raise HTTPException(409,"Repertório mudou")
+        # Full-line exercises start at each root (after the opponent's first move
+        # when necessary), rather than at every intermediate position.
+        starts=set()
+        if body.mode=="line":
+            for root in g["roots"]:
+                node=g["nodes"][root]
+                if node["turn"]==r["color"]:starts.add(root)
+                else:starts.update(edge["to"] for edge in node["moves"].values())
         for k,n in g["nodes"].items():
-            if n["turn"]!=r["color"] or not n["moves"]:continue
-            b=chess.Board(n["fen"]);solutions=[[u] for u in n["moves"]] if body.mode=="recall" else [list(p) for p in lines(g,b,body.max_plies)]
+            if n["turn"]!=r["color"] or not n["moves"] or (body.mode=="line" and k not in starts):continue
+            b=chess.Board(n["fen"]);solutions=[[u] for u in n["moves"]] if body.mode=="recall" else [list(p) for p in lines(g,b,201)]
             if not solutions:continue
-            item_key=digest(["opening-v1",rid,version,k,body.mode,body.max_plies if body.mode=="line" else 1])
-            insert_item(c,"opening",None,None,None,b,"opening_"+body.mode,["opening:"+str(rid)],solutions,{"repertoire_id":rid,"version":version,"comment":n["comment"],"moves":list(n["moves"].values())},None,item_key)
+            item_key=digest(["opening-full-line-v2",rid,version,k] if body.mode=="line" else ["opening-v1",rid,version,k,body.mode,1])
+            insert_item(c,"opening",None,None,None,b,"opening_"+body.mode,["opening:"+str(rid)],solutions,{"repertoire_id":rid,"version":version,"mode":"full_line" if body.mode=="line" else "recall","comment":n["comment"],"moves":list(n["moves"].values())},None,item_key)
             c.execute("UPDATE training_items SET active=1 WHERE item_key=?",(item_key,))
             ids.append(c.execute("SELECT id FROM training_items WHERE item_key=?",(item_key,)).fetchone()[0])
     return {"item_ids":ids,"count":len(ids)}

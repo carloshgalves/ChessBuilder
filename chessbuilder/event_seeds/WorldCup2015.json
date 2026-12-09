@@ -1,0 +1,12 @@
+{
+  "key": "WorldCup2015",
+  "bundle_version": 2,
+  "games": 433,
+  "playable": 433,
+  "rejected": 0,
+  "source": "https://www.pgnmentor.com/events/WorldCup2015.pgn",
+  "source_sha256": "e55d391354e391c437eff055b7e963cc4e1b940eab7fe1551c991925c0dbb198",
+  "sha256": "e082b8ae2d4ac131e7bec1d1d7606ab3e57be91ce946fc24079878e7c09a5cba",
+  "countries_identified": 115,
+  "countries_total": 128
+}

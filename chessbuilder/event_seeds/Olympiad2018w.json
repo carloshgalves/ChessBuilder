@@ -1,0 +1,10 @@
+{
+  "key": "Olympiad2018w",
+  "bundle_version": 2,
+  "games": 3240,
+  "playable": 3223,
+  "rejected": 0,
+  "source": "https://theweekinchess.com/assets/files/pgn/olymw18.pgn",
+  "source_sha256": "5ce2c2f8e4fa00805656adc94123f8e87826480bb87e4f211a269cccfc343867",
+  "sha256": "cf102be0a8a4fd1b58a8f6d3a9b797b7cbb9bc645d9911f5b159b9442a8a7857"
+}

@@ -1,0 +1,10 @@
+{
+  "key": "Candidates2026",
+  "bundle_version": 2,
+  "games": 56,
+  "playable": 56,
+  "rejected": 0,
+  "source": "https://theweekinchess.com/assets/files/pgn/wchcand26.pgn",
+  "source_sha256": "8dae24d8ad9def7972c0eeac5c211d02afa58d9aa27be5e09db7afb39a420070",
+  "sha256": "43c36615f09115954e657d78b98cac29b85baf849ba5ce8a91b856b8a1409149"
+}

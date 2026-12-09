@@ -6,6 +6,34 @@ from chessbuilder.review import filters
 from chessbuilder.historical_metadata import ensure_metadata,category_clause
 router=APIRouter(prefix="/api/explorer")
 
+def qualified_model_sql(alias="g"):
+    """Qualify from explicit titles, verified champion collections, or known event identities."""
+    from chessbuilder.champions import CHAMPIONS
+    from chessbuilder.events import CATALOG
+    # Names in trusted event PGNs normally use "Surname, Given". Initials
+    # avoid treating an unrelated player with the same surname as a champion.
+    initials={"Steinitz":"w","Lasker":"e","Capablanca":"j","Alekhine":"a","Euwe":"m","Botvinnik":"m","Smyslov":"v","Tal":"m","Petrosian":"t","Spassky":"b","Fischer":"rb","Karpov":"a","Kasparov":"g","Kramnik":"v","Anand":"v","Carlsen":"m","Ding":"l","Gukesh":"d","Khalifman":"a","Ponomariov":"r","Kasimdzhanov":"r","Topalov":"v"}
+    names=[]
+    for slug,_,_ in CHAMPIONS:
+        for color in ("white","black"):
+            for initial in initials[slug]:
+                names.extend([f"lower({alias}.{color}) LIKE '{slug.lower()}, {initial}%'",f"lower({alias}.{color}) LIKE '{slug.lower()},{initial}%'",f"lower({alias}.{color}) LIKE '{slug.lower()} {initial}%'"])
+    trusted=" OR ".join("(hc.edition='"+key.replace("'","''")+"' AND hc.provenance='"+value["url"].replace("'","''")+"')" for key,value in CATALOG.items())
+    champion_ids=",".join("'"+slug+"'" for slug,_,_ in CHAMPIONS)
+    return f"""({alias}.pgn LIKE '%[WhiteTitle "GM"]%' OR {alias}.pgn LIKE '%[BlackTitle "GM"]%' OR EXISTS (
+      SELECT 1 FROM historical_entries he JOIN historical_corpora hc ON hc.id=he.corpus_id
+      WHERE he.game_id={alias}.id AND (
+      (hc.edition LIKE 'Champion:%' AND substr(hc.edition,10) IN ({champion_ids})
+      AND hc.provenance='https://www.pgnmentor.com/players/' || substr(hc.edition,10) || '.zip'
+      AND (lower({alias}.white)=lower(substr(hc.edition,10)) OR lower({alias}.black)=lower(substr(hc.edition,10))
+       OR lower({alias}.white) LIKE lower(substr(hc.edition,10)) || ',%'
+       OR lower({alias}.black) LIKE lower(substr(hc.edition,10)) || ',%'
+       OR lower({alias}.white) LIKE lower(substr(hc.edition,10)) || ' %'
+       OR lower({alias}.black) LIKE lower(substr(hc.edition,10)) || ' %'
+       OR lower({alias}.white) LIKE lower(substr(hc.edition,10)) || '/%'
+       OR lower({alias}.black) LIKE lower(substr(hc.edition,10)) || '/%'))
+      OR (({trusted}) AND ({" OR ".join(names)})))))"""
+
 def board_key(fen):
     try:b=chess.Board(fen)
     except ValueError:raise HTTPException(422,"FEN inválida")
@@ -13,11 +41,12 @@ def board_key(fen):
     return b," ".join(b.fen(en_passant="legal").split()[:4])
 
 @router.get("/position")
-def explore(fen:str=Query(max_length=120),scope:str="personal",account_id:int|None=None,corpus_id:int|None=None,player:str="",speed:str|None=None,start:str|None=None,end:str|None=None,color:str|None=None,limit:int=Query(50,ge=1,le=200),offset:int=Query(0,ge=0)):
+def explore(fen:str=Query(max_length=120),scope:str="personal",account_id:int|None=None,corpus_id:int|None=None,player:str="",speed:str|None=None,start:str|None=None,end:str|None=None,color:str|None=None,limit:int=Query(50,ge=1,le=200),offset:int=Query(0,ge=0),qualified:bool=False):
     if scope not in ("personal","historical","all"):raise HTTPException(422,"Escopo inválido")
     board,k=board_key(fen)
     where,args=filters(source="historical" if scope=="historical" else None,speed=speed,start=start,end=end,color=color,account_id=account_id,search=player)
     clauses=[where[7:]] if where else []
+    if qualified:clauses.append(qualified_model_sql())
     if scope=="personal":clauses.append("g.source!='historical' AND (g.player_color IS NOT NULL OR EXISTS(SELECT 1 FROM game_accounts ga WHERE ga.game_id=g.id))")
     if corpus_id is not None:
         clauses.append("EXISTS(SELECT 1 FROM historical_entries he WHERE he.game_id=g.id AND he.corpus_id=?)");args.append(corpus_id)
@@ -71,3 +100,41 @@ def categories(corpus_id:int=Query(ge=1)):
         counts={r[0]:r[1] for r in c.execute("SELECT category,COUNT(*) FROM historical_display_v2 WHERE corpus_id=? GROUP BY category",(corpus_id,))}
         counts["matches"]=c.execute("SELECT COUNT(*) FROM (SELECT event,year FROM historical_display_v2 WHERE corpus_id=? AND is_match=1 GROUP BY event,year)",(corpus_id,)).fetchone()[0]
         return counts
+
+
+def position_topics(board,phase_name):
+    """Observable features, not a claim about a player's intended plan."""
+    from chessbuilder.strategy import concrete_evidence
+    if phase_name=="endgame":
+        pieces=board.piece_map().values()
+        if any(p.piece_type==chess.QUEEN for p in pieces):return ["queens"]
+        if any(p.piece_type==chess.ROOK for p in pieces):return ["rooks"]
+        if any(p.piece_type in (chess.BISHOP,chess.KNIGHT) for p in pieces):return ["minor"]
+        return ["pawns"]
+    topics=[]
+    for color in (chess.WHITE,chess.BLACK):
+        structure=concrete_evidence(board,color,"pawn_structure")
+        if any(structure.values()):topics.append("pawn_structure")
+        if any(concrete_evidence(board,color,"passed_pawns").values()):topics.append("passed_pawns")
+        if any(concrete_evidence(board,color,"open_files").values()):topics.append("open_files")
+        if len(board.pieces(chess.BISHOP,color))>=2:topics.append("bishop_pair")
+        if len(concrete_evidence(board,color,"king_safety").get("Casas do entorno atacadas",[]))>=2:topics.append("king_safety")
+    return list(dict.fromkeys(topics))
+
+@router.get("/model-positions")
+def model_positions(phase_name:str=Query(pattern="^(middlegame|endgame)$"),limit:int=Query(20,ge=1,le=100),offset:int=Query(0,ge=0),topic:str=""):
+    from chessbuilder.tactics import phase
+    valid={"middlegame":{"pawn_structure","passed_pawns","open_files","bishop_pair","king_safety"},"endgame":{"pawns","minor","rooks","queens"}}
+    if phase_name not in valid or (topic and topic not in valid[phase_name]):raise HTTPException(422,"Tema inválido")
+    with connect() as c:
+        games=c.execute("SELECT g.id,g.white,g.black,g.result,g.played_at FROM games g WHERE "+qualified_model_sql()+" ORDER BY g.played_at DESC,g.id DESC")
+        found=[]
+        for g in games:
+            for m in c.execute("SELECT ply,fen_after FROM moves WHERE game_id=? AND ply < (SELECT MAX(ply) FROM moves WHERE game_id=?) ORDER BY ply",(g["id"],g["id"])).fetchall():
+                b=chess.Board(m["fen_after"])
+                if phase(b)==phase_name and not b.is_game_over():
+                    topics=position_topics(b,phase_name)
+                    if topic and topic not in topics:continue
+                    found.append({**dict(g),"ply":m["ply"],"fen":m["fen_after"],"topics":topics});break
+            if len(found)>offset+limit:break
+        return {"has_more":len(found)>offset+limit,"games":found[offset:offset+limit],"offset":offset,"limit":limit}

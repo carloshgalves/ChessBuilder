@@ -1,0 +1,10 @@
+{
+  "key": "WorldChamp2012",
+  "bundle_version": 2,
+  "games": 16,
+  "playable": 16,
+  "rejected": 0,
+  "source": "https://www.pgnmentor.com/events/WorldChamp2012.pgn",
+  "source_sha256": "f08b989cd1f100e82c88d5e1e25cda0f2834936d673d29829a5b44281951d2b5",
+  "sha256": "7e57f0ffa922cb80fd2688e89b173d316d7d350ac9f89ae9396a284903491609"
+}

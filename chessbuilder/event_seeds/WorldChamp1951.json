@@ -1,0 +1,10 @@
+{
+  "key": "WorldChamp1951",
+  "bundle_version": 2,
+  "games": 24,
+  "playable": 24,
+  "rejected": 0,
+  "source": "https://www.pgnmentor.com/events/WorldChamp1951.pgn",
+  "source_sha256": "56b6c61f6d7f7d4011e360087a75c9b071b78aa14e95ffa0dea42fa2980ff3dd",
+  "sha256": "782842f7409668d76e3d59e31157fe775f1da96f3391ab2fd7666e75190e3a0e"
+}

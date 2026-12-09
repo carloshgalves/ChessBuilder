@@ -1,0 +1,10 @@
+{
+  "key": "WorldChamp1889",
+  "bundle_version": 2,
+  "games": 17,
+  "playable": 17,
+  "rejected": 0,
+  "source": "https://www.pgnmentor.com/events/WorldChamp1889.pgn",
+  "source_sha256": "087b2345038baa99b03290c1a605cdb5f549c7977a756b0e9385481432248109",
+  "sha256": "3c028dbea929d9ebe3cb31cf7e28dfae360a3d22aa89c79f3757039c9b045ea3"
+}

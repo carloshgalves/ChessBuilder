@@ -12,7 +12,7 @@ test('historical career and title events are separate and need no manual import'
  await page.getByRole('link',{name:'Rever',exact:true}).first().click()
  await expect(page.getByRole('heading',{name:'Fischer × Spassky'})).toBeVisible()
  await expect(page.getByRole('link',{name:'Exportar PGN'})).toHaveCount(0)
- await page.getByRole('button',{name:'← Partidas'}).click()
+ await page.getByRole('button',{name:'← História'}).click()
  await page.getByRole('button',{name:'Campeonatos mundiais',exact:true}).click()
  await expect(page.getByRole('heading',{name:'Mundial 1972',exact:true})).toBeVisible()
  await expect(page.getByRole('heading',{name:'Bobby Fischer',exact:true})).toHaveCount(0)

@@ -546,11 +546,14 @@ def generate_masters(body:MasterGenerate):
     return {"added":added,"eligible":eligible,"games_scanned":scanned,"games_with_analysis":total,"next_offset":body.offset+scanned if body.offset+scanned<total else None}
 
 @router.get("/session-items")
-def session_items(source:str="",theme:str="",start:str="",end:str="",exclude:int|None=None,tactics_only:bool=False,limit:int=Query(100,ge=1,le=200)):
+def session_items(source:str="",theme:str="",start:str="",end:str="",exclude:int|None=None,tactics_only:bool=False,limit:int=Query(100,ge=1,le=200),phase_name:str=""):
     with connect() as c:
         args=[];clause=eligible_sql()
         if tactics_only:clause+=" AND t.source IN (\'personal\',\'historical\',\'lichess\',\'book\')"
         if source:clause+=" AND t.source=?";args.append(source)
+        if phase_name:
+            if phase_name not in ("opening","middlegame","endgame"):raise HTTPException(422,"Fase inválida")
+            clause+=" AND t.phase=?";args.append(phase_name)
         if source=="historical":clause+=" AND t.kind=\'historical_tactics\' AND json_extract(t.evidence,\'$.previous_error\') IS NOT NULL"
         if theme:clause+=" AND EXISTS(SELECT 1 FROM json_each(t.themes) WHERE value=?)";args.append(theme)
         if start:clause+=" AND substr(COALESCE(g.played_at,t.created_at),1,10)>=?";args.append(start)
@@ -584,6 +587,41 @@ def skip_attempt(aid:int):
         c.execute("BEGIN IMMEDIATE");a,t=load_attempt(c,aid)
         if a["status"]!="active":return state(a,t,conn=c)
         return neutral_attempt(c,a,t,"Posição pulada; não contabilizada como erro.")
+
+class HistoricalStudy(BaseModel):
+    game_id:int=Field(ge=1)
+    ply:int=Field(ge=0)
+    mode:str=Field(default="historical",pattern="^(historical|engine)$")
+
+@router.post('/historical-study')
+def historical_study(body:HistoricalStudy):
+    from chessbuilder.explorer import qualified_model_sql
+    with connect() as c:
+        game=c.execute('SELECT g.* FROM games g WHERE g.id=? AND '+qualified_model_sql(),(body.game_id,)).fetchone()
+        if not game:raise HTTPException(404,'Partida qualificada não encontrada')
+        fen=game['initial_fen'] if body.ply==0 else None
+        if body.ply:
+            pos=c.execute('SELECT fen_after FROM moves WHERE game_id=? AND ply=?',(body.game_id,body.ply)).fetchone()
+            if not pos:raise HTTPException(404,'Posição não encontrada')
+            fen=pos['fen_after']
+        board=chess.Board(fen)
+        if phase(board)!='middlegame':raise HTTPException(422,'Posição fora do meio-jogo')
+        moves=[r[0] for r in c.execute('SELECT uci FROM moves WHERE game_id=? AND ply>? ORDER BY ply LIMIT 3',(body.game_id,body.ply))]
+        if len(moves)%2==0:moves=moves[:-1]
+        if not moves:raise HTTPException(422,'Partida sem continuação para praticar')
+        job=None;payload=None
+        if body.mode=='engine':
+            job=select_job(c,body.game_id)
+            payload=get_analyses(c,job).get(body.ply+1) if job else None
+            solutions=verified_solutions(board,payload) if payload else []
+            if not solutions:raise HTTPException(409,'Esta posição ainda não tem análise profunda suficiente. Analise a partida antes de praticar com o motor.')
+            solutions=[pv[:min(5,len(pv) if len(pv)%2 else len(pv)-1)] for pv in solutions]
+            title='Encontre uma continuação avaliada pelo motor'
+        else:
+            solutions=[moves];title='Reproduza a continuação da partida'
+        key=digest(['historical-study-v2',body.game_id,body.ply,body.mode,solutions])
+        insert_item(c,'historical_study',body.game_id,body.ply+1,job['id'] if job else None,board,'historical_line',['middlegame'],solutions,{'title':title,'source_game':body.game_id,'mode':body.mode,'reference':payload.get('best') if payload else None},None,key)
+        return {'item_id':c.execute('SELECT id FROM training_items WHERE item_key=?',(key,)).fetchone()[0]}
 
 class AttemptEvaluation(BaseModel):
     step:int=Field(ge=0)
