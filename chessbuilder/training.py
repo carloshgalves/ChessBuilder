@@ -8,6 +8,7 @@ from datetime import datetime,timezone
 import chess
 from fastapi import APIRouter,HTTPException,Query
 from pydantic import BaseModel,Field
+from chessbuilder.book_lines import BOOK_ENDINGS, engine_exercise_lines, playable_lines
 from chessbuilder.db import connect
 from chessbuilder.review import select_job,get_analyses,metrics,win_percent,filters
 from chessbuilder.tactics import diagnose,phase,legal_line
@@ -198,16 +199,98 @@ def mistake_schema(c):
         id INTEGER PRIMARY KEY,attempt_id INTEGER NOT NULL REFERENCES training_attempts(id),
         ply INTEGER NOT NULL,uci TEXT NOT NULL,san TEXT NOT NULL)""")
 
+def timeline_root(c,t):
+    root=reconstruct(t["initial_fen"],json.loads(t["history"]))
+    # Some imported positions store a FEN without a move stack. Recover the
+    # source prefix only when it reaches exactly the exercise position.
+    if t["game_id"] and not root.move_stack and t["ply"]:
+        game=c.execute("SELECT initial_fen FROM games WHERE id=?",(t["game_id"],)).fetchone()
+        if game:
+            board=chess.Board(game["initial_fen"])
+            for row in c.execute("SELECT uci FROM moves WHERE game_id=? AND ply<=? ORDER BY ply",(t["game_id"],t["ply"])):
+                board.push_uci(row["uci"])
+                if board.fen()==root.fen():return board
+    return root
+
+def attempt_solution(c,a,t):
+    evidence=json.loads(t["evidence"])
+    if t["source"]=="book":
+        row=c.execute("SELECT payload FROM training_book_solutions WHERE attempt_id=?",(a["id"],)).fetchone()
+        if row:
+            return json.loads(row["payload"])
+    return {"lines":json.loads(t["solution"]), "source":evidence.get("solution_source"),
+            "endings":evidence.get("solution_endings", {}), "page":evidence.get("solution_page")}
+
+
+def prepare_book_attempt(aid):
+    """Resolve a legacy exercise once per active attempt, before a move or hint."""
+    with connect() as c:
+        a,t=load_attempt(c,aid)
+        if t["source"]!="book" or a["status"]!="active" or json.loads(a["answers"]):
+            return
+        evidence=json.loads(t["evidence"])
+        if evidence.get("solution_source") or c.execute(
+            "SELECT 1 FROM training_book_solutions WHERE attempt_id=?", (aid,)
+        ).fetchone():
+            return
+        row=c.execute("SELECT * FROM book_candidates WHERE item_id=?",(t["id"],)).fetchone()
+
+    board=reconstruct(t["initial_fen"],json.loads(t["history"]))
+    page=evidence.get("solution_page")
+    author=playable_lines(line for line in evidence.get("author_lines", []) if legal_line(board,line))
+    if a["hints"] and t["kind"]!="book_author":
+        author=[]
+    if not author and not a["hints"] and row and row["fen"] == board.fen():
+        from chessbuilder.book_solutions import find_book_solution
+        if found := find_book_solution(row,board,allow_ocr=False):
+            page,author=found
+    if author:
+        lines=author
+        endings={" ".join(line):"author" for line in lines}
+    else:
+        lines,endings=engine_exercise_lines(board,evidence.get("engine_lines", []))
+        lines=lines or json.loads(t["solution"])
+        page=None
+    payload={"lines":lines,"endings":endings,"source":"author" if author else "engine","page":page}
+    with connect() as c:
+        c.execute("""INSERT OR IGNORE INTO training_book_solutions(attempt_id,payload)
+            SELECT id,? FROM training_attempts WHERE id=? AND status='active' AND json_array_length(answers)=0""",
+            (json.dumps(payload),aid))
+
+
 def state(a,t,reveal=False,conn=None):
-    answers=json.loads(a["answers"]);solutions=json.loads(t["solution"])
+    answers=json.loads(a["answers"])
+    if conn is not None:
+        solution=attempt_solution(conn,a,t)
+    else:
+        with connect() as sc:solution=attempt_solution(sc,a,t)
+    solutions=solution["lines"]
     b=reconstruct(t["initial_fen"],json.loads(t["history"]))
     for u in answers:b.push_uci(u)
     data={"id":a["id"],"item":public_item(t),"fen":b.fen(),"answers":answers,"status":a["status"],"hints":a["hints"],"legal_moves":[m.uci() for m in b.legal_moves] if a["status"]=="active" else [],"correct":a["correct"],"elapsed_ms":a["elapsed_ms"]}
     ev=json.loads(t["evidence"])
     data["title"]=ev.get("title") or ev.get("book_title")
+    if t["source"]=="book":
+        data["solution_source"]=solution["source"]
+        if a["status"]!="active":
+            data["solution_page"]=solution["page"]
+        if a["status"]=="passed":
+            data["completion_reason"]=BOOK_ENDINGS.get(solution["endings"].get(" ".join(answers)))
     root=reconstruct(t["initial_fen"],json.loads(t["history"]))
     data["last_move"]=answers[-1] if answers else (root.peek().uci() if root.move_stack else None)
     data["answer_san"]=[step[3] for step in legal_line(root,answers)] if answers else []
+    if conn is not None:context=timeline_root(conn,t)
+    else:
+        with connect() as hc:context=timeline_root(hc,t)
+    history_board=context.root()
+    history=[];positions=[history_board.fen()]
+    for u in (m.uci() for m in context.move_stack):
+        history.append({"uci":u,"san":history_board.san(chess.Move.from_uci(u)),"move_number":history_board.fullmove_number,"color":"white" if history_board.turn else "black"})
+        history_board.push_uci(u);positions.append(history_board.fen())
+    for u in answers:
+        history_board.push_uci(u);positions.append(history_board.fen())
+    data["history"]=history
+    data["positions"]=positions
     data["start_move_number"]=root.fullmove_number
     data["start_turn"]="white" if root.turn else "black"
     def errors(c):
@@ -215,11 +298,13 @@ def state(a,t,reveal=False,conn=None):
     if conn is not None:data["mistakes"]=errors(conn)
     else:
         with connect() as mc:data["mistakes"]=errors(mc)
-    if t["game_id"] and t["source"] in ("personal","historical","historical_study","endgame"):
+    if t["game_id"]:
         def origin(c):
-            g=c.execute("SELECT white,black,played_at FROM games WHERE id=?",(t["game_id"],)).fetchone()
+            g=c.execute("SELECT white,black,played_at,pgn FROM games WHERE id=?",(t["game_id"],)).fetchone()
             if not g:return None
-            return {**dict(g),"move_number":(t["ply"]+1)//2 if t["ply"] else None}
+            from chessbuilder.historical_metadata import event_metadata
+            metadata=event_metadata(None,g["pgn"],g["white"],g["black"],g["played_at"])
+            return {**{k:g[k] for k in ("white","black","played_at")},**metadata,"move_number":(t["ply"]+1)//2 if t["ply"] else None}
         if conn is not None:data["origin"]=origin(conn)
         else:
             with connect() as oc:data["origin"]=origin(oc)
@@ -313,6 +398,8 @@ def answer(aid:int,body:Answer):
     if special:
         from chessbuilder.endgames import play_answer
         return play_answer(aid,body)
+    if item["source"]=="book" and body.expected_ply==0:
+        prepare_book_attempt(aid)
     alternative=None
     with connect() as c:
         a,t=load_attempt(c,aid)
@@ -347,7 +434,7 @@ def answer(aid:int,body:Answer):
         try:m=chess.Move.from_uci(body.uci)
         except ValueError:raise HTTPException(422,"Lance inválido")
         if m not in b.legal_moves:raise HTTPException(422,"Lance ilegal")
-        candidates=[pv for pv in json.loads(t["solution"]) if pv[:len(answers)]==answers and len(pv)>len(answers) and pv[len(answers)]==body.uci]
+        candidates=[pv for pv in attempt_solution(c,a,t)["lines"] if pv[:len(answers)]==answers and len(pv)>len(answers) and pv[len(answers)]==body.uci]
         if not candidates and t["source"]=="personal" and (answers or body.uci!=json.loads(t["evidence"]).get("played")):
             if verdict is None:raise HTTPException(409,"Alternativa não verificada; repita a tentativa com o motor disponível")
             if verdict:
@@ -366,11 +453,12 @@ def answer(aid:int,body:Answer):
         elif (t["source"]=="personal" and json.loads(t["evidence"]).get("mode")!="line") or any(len(pv)==len(answers) for pv in candidates):
             finish(c,a,"passed",answers)
         else:
-            # Imported Lichess puzzles contain the opponent response and next user move.
+            # Multi-move exercises include the opponent's scripted reply.
             chosen=candidates[(aid+len(answers))%len(candidates)] if t["source"]=="opening" else candidates[0]
             if len(chosen)>len(answers):answers.append(chosen[len(answers)])
             if len(chosen)==len(answers):finish(c,a,"passed",answers)
-            else:c.execute("UPDATE training_attempts SET answers=? WHERE id=?",(json.dumps(answers),aid))
+            else:
+                c.execute("UPDATE training_attempts SET answers=? WHERE id=?",(json.dumps(answers),aid))
         mistake_schema(c)
         if c.execute("SELECT 1 FROM training_mistakes WHERE attempt_id=?",(aid,)).fetchone():
             c.execute("UPDATE training_attempts SET correct=0 WHERE id=? AND status='passed'",(aid,))
@@ -385,12 +473,14 @@ def hint(aid:int):
     if special:
         from chessbuilder.endgames import endgame_hint
         return endgame_hint(aid)
+    if item["source"]=="book":
+        prepare_book_attempt(aid)
     with connect() as c:
         c.execute("BEGIN IMMEDIATE")
         a,t=load_attempt(c,aid)
         if a["status"]!="active":raise HTTPException(409,"Tentativa encerrada")
         answers=json.loads(a["answers"])
-        pv=next(p for p in json.loads(t["solution"]) if p[:len(answers)]==answers and len(p)>len(answers))
+        pv=next(p for p in attempt_solution(c,a,t)["lines"] if p[:len(answers)]==answers and len(p)>len(answers))
         m=pv[len(answers)]
         hints=a["hints"]+1
         c.execute("UPDATE training_attempts SET hints=? WHERE id=?",(hints,aid))
@@ -398,6 +488,7 @@ def hint(aid:int):
 
 @router.post("/attempts/{aid}/reveal")
 def reveal(aid:int):
+    prepare_book_attempt(aid)
     with connect() as c:
         c.execute("BEGIN IMMEDIATE")
         a,t=load_attempt(c,aid)
@@ -531,3 +622,25 @@ def historical_study(body:HistoricalStudy):
         key=digest(['historical-study-v2',body.game_id,body.ply,body.mode,solutions])
         insert_item(c,'historical_study',body.game_id,body.ply+1,job['id'] if job else None,board,'historical_line',['middlegame'],solutions,{'title':title,'source_game':body.game_id,'mode':body.mode,'reference':payload.get('best') if payload else None},None,key)
         return {'item_id':c.execute('SELECT id FROM training_items WHERE item_key=?',(key,)).fetchone()[0]}
+
+class AttemptEvaluation(BaseModel):
+    step:int=Field(ge=0)
+    line:int|None=Field(default=None,ge=0)
+
+@router.post("/attempts/{aid}/evaluate")
+def evaluate_attempt(aid:int,body:AttemptEvaluation):
+    with connect() as c:
+        a,t=load_attempt(c,aid)
+        if a["status"]=="active":raise HTTPException(409,"Avaliação disponível após encerrar o exercício")
+        context=timeline_root(c,t)
+        history=[m.uci() for m in context.move_stack]
+        continuation=json.loads(a["answers"])
+        if body.line is not None:
+            solutions=attempt_solution(c,a,t)["lines"]
+            if body.line>=len(solutions):raise HTTPException(422,"Variante inválida")
+            continuation=solutions[body.line]
+        moves=history+continuation
+        if body.step>len(moves):raise HTTPException(422,"Lance fora do histórico")
+        board=reconstruct(context.root().fen(),moves[:body.step])
+    from chessbuilder.explore import evaluate_board
+    return evaluate_board(board,multipv=1)

@@ -7,21 +7,36 @@ import re
 import shutil
 import subprocess
 import unicodedata
+from contextlib import closing, contextmanager
 from functools import lru_cache
 from pathlib import Path
+from threading import RLock
 from typing import Literal
 import chess
 from fastapi import APIRouter,HTTPException
 from fastapi.responses import Response
 from pydantic import BaseModel,Field,model_validator
-from chessbuilder.books import folder,material,candidate
+from chessbuilder.books import folder,material,candidate,infer_book_turn
 from chessbuilder.db import connect
 from chessbuilder.diagram_constraints import reconstruct_labels
 from chessbuilder.diagram_style import rank_style
 
+from chessbuilder.diagram_pdf import diagram_glyphs, merida_board, merida_frames, pdf_turn_markers
+
 router=APIRouter(prefix="/api/diagrams")
 VERSION="template-v1"
 SIZE=32
+PDF_LOCK = RLock()
+TURN_NAMES = {"w": "brancas", "b": "pretas"}
+TURN_SOURCES = {
+    "symbol": "triângulo ao lado do diagrama",
+    "caption": "legenda",
+    "legal_position": "legalidade da posição",
+    "engine": "sugestão do Stockfish",
+    "caption_conflict": "pistas conflitantes",
+    "manual": "seleção manual",
+    "unknown": "indeterminada",
+}
 def dependencies():
     try:
         import pypdfium2 as pdfium
@@ -53,23 +68,29 @@ class Recognize(BaseModel):
     turn:Literal["auto","w","b"]
     calibration:str|None=Field(default=None,pattern="^[a-f0-9]{64}$")
 
-def render(mid,page):
-    pdfium,Image,np=dependencies()
+@contextmanager
+def open_pdf_page(mid, page):
+    pdfium, _, _ = dependencies()
     with connect() as c:m=material(c,mid)
     if m["format"]!="pdf" or not 1<=page<=m["pages"]:raise HTTPException(422,"Página PDF inválida")
     path=folder()/(m["digest"]+".pdf")
     if not path.is_file():raise HTTPException(404,"PDF indisponível")
-    doc=pdfium.PdfDocument(str(path))
-    try:
-        pg=doc[page-1]
-        try:
-            w,h=pg.get_size()
-            if min(w,h)<=0:raise ValueError("Página inválida")
-            bitmap=pg.render(scale=min(2.5,2000/max(w,h)))
-            try:return bitmap.to_pil().convert("L").copy()
-            finally:bitmap.close()
-        finally:pg.close()
-    finally:doc.close()
+    with PDF_LOCK, closing(pdfium.PdfDocument(str(path))) as doc, closing(doc[page-1]) as pg:
+        yield pg
+
+
+def render(mid, page):
+    with open_pdf_page(mid, page) as pg:
+        w, h = pg.get_size()
+        if min(w, h) <= 0:
+            raise ValueError("Página inválida")
+        with closing(pg.render(scale=min(2.5, 2000 / max(w, h)))) as bitmap:
+            return bitmap.to_pil().convert("L").copy()
+
+
+def page_glyphs(mid, page):
+    with open_pdf_page(mid, page) as pg:
+        return diagram_glyphs(pg)
 
 def refine_grid(image,crop):
     """Small grid alignment search based on alternating corner backgrounds."""
@@ -206,44 +227,40 @@ def classify(cells,templates,orientation,turn,preview=False):
                 if m["guess"]==king or any(a["piece"]==king for a in m["alternatives"]):uncertain.append(m["square"])
         for sq in board.pieces(chess.PAWN,color):
             if chess.square_rank(sq) in (0,7):uncertain.append(chess.square_name(sq))
+    return {**position_details(board, turn), "uncertain":sorted(set(uncertain)), "matches":matches,
+            "repairs":repairs,"recognizer":"printed-style" if style is not None else "calibrated" if any(t.get("calibrated") for t in templates) else "generic"}
+
+
+def position_details(board, turn):
     valid_turns=[]
     for side in ("w","b"):
         board.turn=side=="w"
         if board.is_valid():valid_turns.append(side)
     inferred=turn if turn in ("w","b") else valid_turns[0] if len(valid_turns)==1 else None
     board.turn=(inferred or "w")=="w";board.castling_rights=0;board.ep_square=None
-    return {"fen":board.fen(),"uncertain":sorted(set(uncertain)),"matches":matches,"legal_shape":board.is_valid(),"approved":False,"turn_detected":inferred,"turn_source":"manual" if turn!="auto" else "legal_position" if inferred else "unknown","valid_turns":valid_turns,"repairs":repairs,"recognizer":"printed-style" if style is not None else "calibrated" if any(t.get("calibrated") for t in templates) else "generic"}
+    return {"fen":board.fen(),"legal_shape":board.is_valid(),"approved":False,"turn_detected":inferred,
+            "turn_source":"manual" if turn!="auto" else "legal_position" if inferred else "unknown","valid_turns":valid_turns}
 
-def caption_turn(text):
+def caption_turn_markers(text):
     text=unicodedata.normalize("NFKD",text.lower())
     text="".join(c for c in text if not unicodedata.combining(c))
     white=r"(?:white\s+(?:to\s+move|plays|moves)|(?:as\s+)?brancas\s+(?:jogam|a jogar|movem)|(?:las\s+)?blancas\s+(?:juegan|mueven)|weiss\s+(?:am zug|zieht)|blancs\s+(?:jouent|au trait))"
-    black=r"(?:black\s+(?:to\s+move|plays|moves)|(?:as\s+)?pretas\s+(?:jogam|a jogar|movem)|(?:las\s+)?negras\s+(?:juegan|mueven)|schwarz\s+(?:am zug|zieht)|noirs\s+(?:jouent|au trait))"
-    w,b=bool(re.search(white,text)),bool(re.search(black,text))
-    return "w" if w and not b else "b" if b and not w else None
+    black=r"(?:black\s+(?:to\s+move|plays|moves)|(?:as\s+)?(?:pretas|negras)\s+(?:jogam|a jogar|movem)|(?:las\s+)?negras\s+(?:juegan|mueven)|schwarz\s+(?:am zug|zieht)|noirs\s+(?:jouent|au trait))"
+    return {side for side, pattern in (("w", white), ("b", black)) if re.search(pattern, text)}
 
 def nearby_caption(mid,region):
-    pdfium,_,_=dependencies()
-    with connect() as c:m=material(c,mid)
-    doc=pdfium.PdfDocument(str(folder()/(m["digest"]+".pdf")))
-    try:
-        pg=doc[region.page-1]
-        try:
-            w,h=pg.get_size();tp=pg.get_textpage()
-            try:
-                x1,x2=region.x*w,(region.x+region.width)*w
-                y1,y2=(1-region.y-region.height)*h,(1-region.y)*h
-                return " ".join(tp.get_text_bounded(left=x1,bottom=max(0,a),right=x2,top=min(h,b)) for a,b in ((y1-.045*h,y1),(y2,y2+.035*h)) if max(0,a)<min(h,b))
-            finally:tp.close()
-        finally:pg.close()
-    finally:doc.close()
+    with open_pdf_page(mid, region.page) as pg, closing(pg.get_textpage()) as tp:
+        w,h=pg.get_size()
+        x1,x2=region.x*w,(region.x+region.width)*w
+        y1,y2=(1-region.y-region.height)*h,(1-region.y)*h
+        return " ".join(tp.get_text_bounded(left=x1,bottom=max(0,a),right=x2,top=min(h,b)) for a,b in ((y1-.045*h,y1),(y2,y2+.035*h)) if max(0,a)<min(h,b))
 
-def triangle_turn(image,region):
+def raster_turn_markers(image,region):
     """Recognize the conventional filled down / outlined up marker at board right."""
-    if image is None:return None
+    if image is None:return set()
     _,_,np=dependencies()
     try:import cv2
-    except ImportError:return None
+    except ImportError:return set()
     w,h=image.size;side=region.width*w
     x=round((region.x+region.width)*w);y=round(region.y*h);bottom=round((region.y+region.height)*h)
     pad=max(3,round(side*.18));depth=max(5,round(side*.12))
@@ -268,15 +285,21 @@ def triangle_turn(image,region):
             ink=float(np.mean(bw[mask>0]>0))
             if expected=="b" and down and ink>.72:found.add("b")
             if expected=="w" and up and .12<ink<.72:found.add("w")
-    return next(iter(found)) if len(found)==1 else None
+    return found
 
-def resolve_turn(mid,region,image,templates,turn):
-    cells=extract_cells(image,region)
-    if turn!="auto":return classify(cells,templates,region.orientation,turn,preview=True)
+def resolve_turn(mid,region,image,templates,turn, *, board=None,pdf_markers=None):
+    def read_position(side):
+        if board is not None:
+            return {**position_details(board, side), "uncertain": [], "matches": [],
+                    "repairs": [], "recognizer": "pdf-font"}
+        return classify(extract_cells(image,region),templates,region.orientation,side,preview=True)
+
+    if turn!="auto":return read_position(turn)
+    markers = pdf_markers or raster_turn_markers(image, region)
     try:caption=nearby_caption(mid,region)
     except (OSError,ValueError,RuntimeError):caption=""
-    detected=caption_turn(caption)
-    if not detected and not caption.strip() and image is not None and shutil.which("tesseract"):
+    caption_markers=caption_turn_markers(caption)
+    if not markers and not caption.strip() and image is not None and shutil.which("tesseract"):
         w,h=image.size
         strips=[]
         for a,b in ((region.y-.035,region.y),(region.y+region.height,region.y+region.height+.045)):
@@ -288,16 +311,21 @@ def resolve_turn(mid,region,image,templates,turn):
                 proc=subprocess.run(["tesseract","stdin","stdout","-l","eng+por","--psm","6"],input=out.getvalue(),capture_output=True,timeout=5)
                 if proc.returncode==0:strips.append(proc.stdout.decode(errors="replace"))
             except (OSError,subprocess.TimeoutExpired):pass
-        detected=caption_turn(" ".join(strips))
-    marker=triangle_turn(image,region)
-    conflict=bool(marker and detected and marker!=detected)
-    detected=None if conflict else detected or marker
-    result=classify(cells,templates,region.orientation,detected or "auto",preview=True)
-    if conflict:
-        result["turn_detected"]=None;result["turn_source"]="caption_conflict"
-    if detected:
-        result["turn_source"]="symbol" if marker else "caption"
-        if detected not in result.get("valid_turns",[]):result["turn_source"]="caption_conflict";result["turn_detected"]=None
+        caption_markers=caption_turn_markers(" ".join(strips))
+    clues = markers | caption_markers
+    if len(clues) == 1:
+        side = next(iter(clues))
+        result = read_position(side)
+        if side in result["valid_turns"]:
+            return {**result, "turn_source": "symbol" if markers else "caption"}
+    result = read_position("auto")
+    if clues:
+        return {**result, "turn_detected": None, "turn_source": "caption_conflict"}
+    if len(result["valid_turns"]) == 2 and not result["uncertain"]:
+        position = chess.Board(result["fen"])
+        side = infer_book_turn(position)
+        if side:
+            return {**result, **position_details(position, side), "turn_source": "engine"}
     return result
 
 def recognition_templates(mid,calibration):
@@ -348,10 +376,15 @@ def recognize(mid:int,body:Recognize):
         r=candidate(c,body.candidate_id)
         if r["material_id"]!=mid or r["status"] not in ("draft","position"):raise HTTPException(409,"Selecione um rascunho do material")
         if r["page"]!=body.region.page:raise HTTPException(422,"Página do candidato não coincide")
-    templates=recognition_templates(mid,body.calibration)
-    result=resolve_turn(mid,body.region,render(mid,body.region.page),templates,body.turn)
+    glyphs=page_glyphs(mid, body.region.page)
+    board=merida_board(glyphs, body.region)
+    templates=recognition_templates(mid,body.calibration) if board is None else []
+    markers=pdf_turn_markers(glyphs,body.region) if body.turn=="auto" else None
+    needs_image=board is None or (body.turn=="auto" and not markers)
+    image=render(mid,body.region.page) if needs_image else None
+    result=resolve_turn(mid,body.region,image,templates,body.turn,board=board,pdf_markers=markers)
     # No database changes here. The existing editor requires manual approval.
-    return {**result,"provenance":{"material_id":mid,"candidate_id":body.candidate_id,"region":body.region.model_dump(),"calibration":body.calibration,"version":VERSION,"generic":not bool(body.calibration)}}
+    return {**result,"provenance":{"material_id":mid,"candidate_id":body.candidate_id,"region":body.region.model_dump(),"calibration":body.calibration,"version":VERSION,"generic":result["recognizer"]=="generic"}}
 
 def suggest_regions(image):
     """Find axis-aligned, alternating chessboard-like square regions. Proposals only."""
@@ -388,9 +421,33 @@ def suggest_regions(image):
         if len(result)>=20:break
     return result
 
+def page_regions(image, page, glyphs):
+    digital=[]
+    for bounds in merida_frames(glyphs):
+        try:
+            region=Region(page=page, **bounds)
+        except ValueError:
+            continue
+        if merida_board(glyphs,region) is not None:
+            digital.append(bounds)
+    try:
+        regions=suggest_regions(image)
+    except HTTPException as exc:
+        if exc.status_code!=503 or not digital:
+            raise
+        regions=[]
+    # Retain the existing crop and candidate ID when both methods found it.
+    for bounds in digital:
+        if not any(abs(bounds["x"]-found["x"])<.02 and abs(bounds["y"]-found["y"])<.02
+                   and abs(bounds["width"]-found["width"])<.03 and abs(bounds["height"]-found["height"])<.03
+                   for found in regions):
+            regions.append({**bounds,"score":1.0})
+    return regions
+
 @router.get("/{mid}/suggest/{page}")
 def suggest(mid:int,page:int):
-    return {"page":page,"regions":suggest_regions(render(mid,page)),"warning":"Regiões candidatas; confirme o quadrado interno e a orientação. Não são diagramas aprovados."}
+    regions=page_regions(render(mid,page),page,page_glyphs(mid,page))
+    return {"page":page,"regions":regions,"warning":"Regiões candidatas; confirme o quadrado interno e a orientação. Não são diagramas aprovados."}
 
 @router.get("/{mid}/calibrations")
 def calibrations(mid:int):
@@ -407,8 +464,10 @@ def calibrations(mid:int):
 @router.post("/{mid}/scan/{page}")
 def scan_page(mid:int,page:int):
     """Create stable, unapproved draft positions from page-region proposals."""
-    image=render(mid,page)
-    regions=suggest_regions(image)
+    return save_regions(mid,page,page_regions(render(mid,page),page,page_glyphs(mid,page)))
+
+
+def save_regions(mid, page, regions):
     # Group nearby top edges into rows, then read from left to right.
     regions.sort(key=lambda x:(round(x["y"]/.045),x["x"]))
     with connect() as c:
@@ -474,18 +533,26 @@ class AutoFill(BaseModel):
 
 @router.post("/{mid}/fill/{page}")
 def fill_page(mid:int,page:int,body:AutoFill):
-    scanned=scan_page(mid,page)
     im=render(mid,page)
-    templates=recognition_templates(mid,body.calibration)
+    glyphs=page_glyphs(mid,page)
+    scanned=save_regions(mid,page,page_regions(im,page,glyphs))
+    regions=[(item["id"], Region(**{**item["region"],"orientation":body.orientation})) for item in scanned["candidates"]]
+    boards=[merida_board(glyphs, region) for _,region in regions]
+    templates=recognition_templates(mid,body.calibration) if any(board is None for board in boards) else []
     proposals=[]
-    for item in scanned["candidates"]:
-        region=Region(**{**item["region"],"orientation":body.orientation})
-        result=resolve_turn(mid,region,im,templates,body.turn)
-        proposals.append({"id":item["id"],**result})
+    for (cid,region),board in zip(regions,boards):
+        markers=pdf_turn_markers(glyphs,region) if body.turn=="auto" else None
+        result=resolve_turn(mid,region,im,templates,body.turn,board=board,pdf_markers=markers)
+        proposals.append({"id":cid,**result})
     with connect() as c:
         for item in proposals:
-            row=candidate(c,item["id"])
-            if row["status"]!="draft" or (row["fen"] and not (row["note"] or "").startswith("Prévia automática")):continue
-            note="Prévia automática; lado a jogar: "+str(item.get("turn_detected") or "não identificado — confirme manualmente")+". Fonte: "+str(item.get("turn_source","manual"))+". Confira peças e orientação. Casas incertas: "+(", ".join(item["uncertain"]) or "nenhuma segundo o classificador")+"."
-            c.execute("UPDATE book_candidates SET fen=?,note=? WHERE id=?",(item["fen"],note,item["id"]))
-    return {"candidates":proposals,"generic":not bool(body.calibration)}
+            source = "Peças lidas da fonte do PDF. " if item.get("recognizer") == "pdf-font" else ""
+            turn = TURN_NAMES.get(item["turn_detected"], "não identificado, confirme manualmente")
+            uncertain = ", ".join(item["uncertain"]) or "nenhuma"
+            note = (f"Prévia automática; {source}lado a jogar: {turn}. "
+                    f"Fonte do lado: {TURN_SOURCES[item['turn_source']]}. "
+                    f"Confira peças e orientação. Casas incertas: {uncertain}.")
+            c.execute("""UPDATE book_candidates SET fen=?,note=? WHERE id=? AND status='draft'
+                         AND (fen IS NULL OR note LIKE 'Prévia automática%')""",
+                      (item["fen"], note, item["id"]))
+    return {"candidates":proposals,"generic":any(item.get("recognizer")=="generic" for item in proposals)}

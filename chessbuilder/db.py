@@ -80,6 +80,16 @@ def migrate(path=None):
                 PRAGMA user_version=13; COMMIT;""")
         conn.execute("CREATE TABLE IF NOT EXISTS training_quarantine(item_id INTEGER PRIMARY KEY REFERENCES training_items(id),reason TEXT NOT NULL)")
         conn.execute("CREATE TABLE IF NOT EXISTS training_mistakes(id INTEGER PRIMARY KEY,attempt_id INTEGER NOT NULL REFERENCES training_attempts(id),ply INTEGER NOT NULL,uci TEXT NOT NULL,san TEXT NOT NULL)")
+        conn.execute("""CREATE TABLE IF NOT EXISTS book_batches(
+                  id INTEGER PRIMARY KEY, material_id INTEGER NOT NULL REFERENCES book_materials(id),
+                  name TEXT NOT NULL, candidate_id INTEGER REFERENCES book_candidates(id),
+                  first_page INTEGER NOT NULL, last_page INTEGER NOT NULL, next_page INTEGER NOT NULL,
+                  item_ids TEXT NOT NULL DEFAULT '[]', errors TEXT NOT NULL DEFAULT '[]',
+                  status TEXT NOT NULL DEFAULT 'pending', collection_id INTEGER REFERENCES wood_collections(id),
+                  created_at TEXT NOT NULL)""")
+        conn.execute("""CREATE TABLE IF NOT EXISTS training_book_solutions(
+            attempt_id INTEGER PRIMARY KEY REFERENCES training_attempts(id) ON DELETE CASCADE,
+            payload TEXT NOT NULL)""")
         conn.execute("CREATE TABLE IF NOT EXISTS dashboard_revision(id INTEGER PRIMARY KEY CHECK(id=1),revision INTEGER NOT NULL)")
         conn.execute("INSERT OR IGNORE INTO dashboard_revision VALUES(1,0)")
         for table in ("games","moves","game_accounts","accounts","move_analysis","jobs"):

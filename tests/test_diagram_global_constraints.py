@@ -23,13 +23,15 @@ def test_reconstruction_recovers_kings_only_from_supported_alternatives():
 def test_triangle_symbols():
     pytest.importorskip("cv2")
     from PIL import Image,ImageDraw
-    from chessbuilder.diagrams import Region,triangle_turn
+    from chessbuilder.diagrams import Region,raster_turn_markers
     region=Region(page=1,x=.1,y=.1,width=.5,height=.5)
     image=Image.new("L",(640,640),255);draw=ImageDraw.Draw(image)
     draw.polygon([(394,66),(414,66),(404,85)],fill=0)
-    assert triangle_turn(image,region)=="b"
+    assert raster_turn_markers(image,region)=={"b"}
+    draw.polygon([(394,382),(414,382),(404,362)],outline=0,width=2)
+    assert raster_turn_markers(image,region)=={"w","b"}
     image=Image.new("L",(640,640),255);draw=ImageDraw.Draw(image)
     draw.polygon([(394,382),(414,382),(404,362)],outline=0,width=2)
-    assert triangle_turn(image,region)=="w"
+    assert raster_turn_markers(image,region)=={"w"}
     image=Image.new("L",(640,640),255)
-    assert triangle_turn(image,region) is None
+    assert not raster_turn_markers(image,region)

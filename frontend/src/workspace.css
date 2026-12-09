@@ -39,3 +39,6 @@
 @media(max-width:760px){.workspace,.workspace.nav-compact{grid-template-columns:minmax(0,1fr)}.workspace main{min-width:0}}
 .workspace .coach-setup>label{min-width:0;grid-template-columns:minmax(0,1fr)}.workspace .coach-setup select{min-width:0;width:100%}
 .workspace .stat-grid .panel{margin:0}@media(max-width:500px){.workspace .coach-setup .toolbar label{flex:1 1 100%}}
+
+
+.puzzle-moves>button{margin:3px;padding:5px 8px}.puzzle-moves h3{font-size:13px;margin:8px}.puzzle-moves button[aria-current="step"]{background:var(--active);outline:2px solid var(--accent)}.puzzle-board>.analysis-navigation{margin:10px 0}.puzzle-game{width:100%;font-weight:600}
