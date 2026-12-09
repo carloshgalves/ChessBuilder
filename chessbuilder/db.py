@@ -83,7 +83,7 @@ def migrate(path=None):
                 CREATE TABLE training_clocks(
                   attempt_id INTEGER PRIMARY KEY REFERENCES training_attempts(id) ON DELETE CASCADE,
                   minutes INTEGER NOT NULL, deadline TEXT NOT NULL, expired INTEGER NOT NULL DEFAULT 0);
-                CREATE TABLE book_batches(
+                CREATE TABLE IF NOT EXISTS book_batches(
                   id INTEGER PRIMARY KEY, material_id INTEGER NOT NULL REFERENCES book_materials(id),
                   name TEXT NOT NULL, candidate_id INTEGER REFERENCES book_candidates(id),
                   first_page INTEGER NOT NULL, last_page INTEGER NOT NULL, next_page INTEGER NOT NULL,

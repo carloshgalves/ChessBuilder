@@ -22,6 +22,8 @@ from chessbuilder.diagram_constraints import reconstruct_labels
 from chessbuilder.diagram_pdf import diagram_glyphs, merida_board, merida_frames, pdf_turn_markers
 from chessbuilder.diagram_style import rank_style
 
+from chessbuilder.diagram_pdf import diagram_glyphs, merida_board, merida_frames, pdf_turn_markers
+
 router=APIRouter(prefix="/api/diagrams")
 VERSION="template-v1"
 SIZE=32
