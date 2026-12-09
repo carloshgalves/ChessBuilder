@@ -13,19 +13,22 @@ def value(piece): return VALUES[piece.piece_type] if piece else 0
 def balance(board,color):
     return sum(value(p)*(1 if p.color==color else -1) for p in board.piece_map().values())
 
-def legal_line(board,pv):
-    b=board.copy()
+def legal_line(board,pv,*,keep_history=True,max_samples=None):
+    b=board.copy(stack=keep_history)
     steps=[]
-    for token in pv or []:
+    for index,token in enumerate(pv or []):
         try: move=chess.Move.from_uci(token)
         except (ValueError,TypeError): return []
         if move not in b.legal_moves: return []
-        before=b.copy()
+        if max_samples is not None and index>=max_samples:
+            b.push(move)
+            continue
+        before=b.copy(stack=keep_history)
         san=b.san(move)
         victim=b.piece_at(move.to_square)
         if b.is_en_passant(move): victim=chess.Piece(chess.PAWN,not b.turn)
         b.push(move)
-        steps.append((before,move,b.copy(),san,victim))
+        steps.append((before,move,b.copy(stack=keep_history),san,victim))
     return steps
 
 def ray_piece(board,square,dx,dy):
@@ -52,10 +55,13 @@ def phase(board):
     return "opening" if board.fullmove_number<=12 and nonp>=44 else "middlegame"
 
 def scan(board,pv,color):
+    return scan_line(board,legal_line(board,pv,keep_history=False,max_samples=8),color)
+
+
+def scan_line(board,steps,color):
     """Return witnessed outcomes and structural candidates separately.
     A candidate is never asserted as a demonstrated cause.
     """
-    steps=legal_line(board,pv)
     if not steps:return {"valid":False,"confirmed":{},"candidates":{}}
     # Witness only the first eight plies; distant motifs are not attributed to the root decision.
     steps=steps[:8]
@@ -156,7 +162,7 @@ def scan(board,pv,color):
         if captures:put(confirmed,"material",captures[-1],[],"Saldo material na linha: +"+str(gain)+".")
     return {"valid":True,"confirmed":confirmed,"candidates":candidates}
 
-def diagnose(board,played,payload):
+def diagnose(board,played,payload,*,include_candidates=True):
     from chessbuilder.review import metrics
     m=metrics(payload)
     if m is None or played not in board.legal_moves:return {"version":VERSION,"phase":phase(board),"status":"abstain","findings":[],"loss":None}
@@ -166,23 +172,29 @@ def diagnose(board,played,payload):
     expected="white" if color else "black"
     if payload.get("perspective")!=expected or not actual or actual[0]!=played.uci() or not best:
         return {"version":VERSION,"phase":phase(board),"status":"abstain","findings":[],"loss":m["win_loss"]}
-    good=scan(board,best,color);bad=scan(board,actual,not color)
-    actual_own=scan(board,actual,color);best_opp=scan(board,best,not color)
-    if not all(x["valid"] for x in (good,bad,actual_own,best_opp)):
+    played_steps=legal_line(board,actual,keep_history=False,max_samples=8)
+    best_steps=played_steps if best==actual else legal_line(board,best,keep_history=False,max_samples=8)
+    if not played_steps or not best_steps:
         return {"version":VERSION,"phase":phase(board),"status":"abstain","findings":[],"loss":m["win_loss"]}
     loss=m["win_loss"];findings=[]
+    has_contrast=loss>=5 and best[0]!=actual[0]
+    good=scan_line(board,best_steps,color) if include_candidates or has_contrast else None
+    bad=scan_line(board,played_steps,not color) if has_contrast or include_candidates and loss>=5 else None
+    actual_own=scan_line(board,played_steps,color) if include_candidates or has_contrast or loss<=2 else None
     def add(theme,evidence,kind,side,confirmed):
         label=LABELS[theme]
         findings.append({"theme":theme,"label":label,"kind":kind,"side":side,"confidence":"line_witness" if confirmed else "candidate","severity_pp":round(loss,2),"evidence":evidence,"explanation":label+": "+evidence["detail"]+(" Evidência na variante analisada." if confirmed else " Hipótese estrutural, sem causalidade demonstrada.")})
-    if loss>=5 and best[0]!=actual[0]:
+    if has_contrast:
+        best_opp=scan_line(board,best_steps,not color)
         for theme,ev in good["confirmed"].items():
             if theme not in actual_own["confirmed"]:add(theme,ev,"missed","best",True)
         for theme,ev in bad["confirmed"].items():
             if theme not in best_opp["confirmed"]:add(theme,ev,"allowed","played",True)
     elif loss<=2:
         for theme,ev in actual_own["confirmed"].items():add(theme,ev,"exploited","played",True)
-    for side,data in (("best",good),("played",bad if loss>=5 else actual_own)):
-        for theme,ev in data["candidates"].items():
-            if not any(f["theme"]==theme and f["side"]==side for f in findings):
-                add(theme,ev,"candidate",side,False)
+    if include_candidates:
+        for side,data in (("best",good),("played",bad if loss>=5 else actual_own)):
+            for theme,ev in data["candidates"].items():
+                if not any(f["theme"]==theme and f["side"]==side for f in findings):
+                    add(theme,ev,"candidate",side,False)
     return {"version":VERSION,"phase":phase(board),"status":"witnessed" if any(f["confidence"]=="line_witness" for f in findings) else "abstain","findings":findings,"loss":round(loss,2)}

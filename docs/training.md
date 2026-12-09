@@ -4,3 +4,9 @@ Superseded items are retired during regeneration, preserving attempt history. Im
 Solution replay is available after attempts; calculation paths are graded move by move. Exact duplicate contextual positions of the same exercise type are suppressed.
 All training phases share move navigation: initial position, previous/next move, and return to the current attempt position (also Left/Right/Home/End). Browsing never rewinds the saved attempt; return to the current position to answer. The move list includes the available source-game prefix and accepted answers, without exposing future moves while solving.
 After the attempt ends, the evaluation bar can be toggled (preference saved locally). Evaluations use bounded Stockfish searches for the displayed position and are unavailable while the attempt is active. A source-game button opens review in a separate tab, with event and year from the PGN when available.
+
+## Model games
+
+**Aberturas → Partidas modelo** matches the complete sequence through the selected move. **Treino → Meio-jogo** offers strategic and tactical themes. **Finais → Partidas modelo** also offers material configurations. Each result opens the game at the matching position and can launch practice with the selected side.
+
+The backend processes the local library in the background and saves search results in SQLite. Searches read the index while it fills. Restarting the app resumes from the last saved batch. Imports and corrections queue only the affected games. The default masters filter uses GM titles in PGN or known players in trusted historical collections. **Todas as partidas** includes records without a master designation. Tactical matches describe motifs present in the recorded move. The pin detector covers new absolute pins.

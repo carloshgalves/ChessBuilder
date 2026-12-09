@@ -4,13 +4,17 @@ import hashlib
 import io
 import json
 import threading
-from datetime import datetime,timezone
+from datetime import date,datetime,timedelta,timezone
+from typing import Literal
 import chess
 from fastapi import APIRouter,HTTPException,Query
 from pydantic import BaseModel,Field
 from chessbuilder.book_lines import BOOK_ENDINGS, engine_exercise_lines, playable_lines
+from chessbuilder.adaptive import TACTICAL_SOURCES,DifficultyMode,adaptive_selection,difficulty_profile
 from chessbuilder.db import connect
+from chessbuilder.performance_timeline import Interval,calendar_window,query_bounds,timeline
 from chessbuilder.review import select_job,get_analyses,metrics,win_percent,filters
+from chessbuilder.study_themes import PHASES,canonical_theme,exercise_themes
 from chessbuilder.tactics import diagnose,phase,legal_line
 from chessbuilder.integrity import saved_sql, complete_sql
 
@@ -154,8 +158,7 @@ def import_puzzles(body:PuzzleImport):
                 b.push_uci(pv[0]);solution=pv[1:]
                 rating=int(row["Rating"])
                 if not row["PuzzleId"]:raise ValueError("ID vazio")
-                aliases={"discoveredAttack":"discovered_attack","defensiveMove":"defense","hangingPiece":"material","mateIn1":"mate","mateIn2":"mate","mateIn3":"mate","mateIn4":"mate","mateIn5":"mate","intermezzo":"zwischenzug","removalOfTheGuard":"remove_defender"}
-                normalized=[aliases.get(t,t) for t in themes]
+                normalized=exercise_themes(themes,"lichess") | (set(themes) & set(PHASES))
                 n=insert_item(c,"lichess",None,None,None,b,"calculation",normalized,[solution],{"puzzle_id":row["PuzzleId"],"license":"CC0","url":"https://lichess.org/training/"+row["PuzzleId"]},rating,"lichess:"+row["PuzzleId"])
                 added+=n;skipped+=1-n
             except (ValueError,TypeError,KeyError,AttributeError):invalid+=1
@@ -177,14 +180,20 @@ def neutral_attempt(c,a,t,reason,quarantine=False):
 def public_item(row):
     return {k:row[k] for k in ("id","source","game_id","ply","fen","kind","phase","difficulty","created_at")}|{"themes":json.loads(row["themes"]),"turn":"white" if chess.Board(row["fen"]).turn else "black"}
 
+def register_theme_filter(c):
+    c.create_function("has_exercise_theme",3,lambda encoded,source,theme: int(
+        canonical_theme(theme) in exercise_themes(json.loads(encoded),source)
+    ),deterministic=True)
+
 @router.get("/items")
 def items(theme:str|None=None,source:str|None=None,start:str|None=None,end:str|None=None,limit:int=Query(50,ge=1,le=200),offset:int=Query(0,ge=0)):
     clauses=[eligible_sql()];args=[]
-    if theme:clauses.append("EXISTS(SELECT 1 FROM json_each(t.themes) WHERE value=?)");args.append(theme)
+    if theme:clauses.append("has_exercise_theme(t.themes,t.source,?)");args.append(theme)
     if source:clauses.append("t.source=?");args.append(source)
     if start:clauses.append("substr(COALESCE(g.played_at,t.created_at),1,10)>=?");args.append(start)
     if end:clauses.append("substr(COALESCE(g.played_at,t.created_at),1,10)<=?");args.append(end)
     with connect() as c:
+        if theme:register_theme_filter(c)
         rows=c.execute("SELECT t.* FROM training_items t LEFT JOIN games g ON g.id=t.game_id WHERE "+" AND ".join(clauses)+" ORDER BY t.created_at DESC,t.id DESC LIMIT ? OFFSET ?",(*args,limit,offset)).fetchall()
         return [public_item(r) for r in rows]
 
@@ -268,6 +277,15 @@ def state(a,t,reveal=False,conn=None):
     b=reconstruct(t["initial_fen"],json.loads(t["history"]))
     for u in answers:b.push_uci(u)
     data={"id":a["id"],"item":public_item(t),"fen":b.fen(),"answers":answers,"status":a["status"],"hints":a["hints"],"legal_moves":[m.uci() for m in b.legal_moves] if a["status"]=="active" else [],"correct":a["correct"],"elapsed_ms":a["elapsed_ms"]}
+    data["started_at"]=a["started_at"]
+    def get_clock(c):
+        return c.execute("SELECT minutes,deadline,expired FROM training_clocks WHERE attempt_id=?",(a["id"],)).fetchone()
+    if conn is not None:clock=get_clock(conn)
+    else:
+        with connect() as tc:clock=get_clock(tc)
+    if clock:
+        data["clock"]=dict(clock)
+        if clock["expired"]:data["completion_reason"]="Tempo para o lance esgotado."
     ev=json.loads(t["evidence"])
     data["title"]=ev.get("title") or ev.get("book_title")
     if t["source"]=="book":
@@ -390,14 +408,54 @@ def finish(c,a,status,answers):
     elapsed=max(0,int((datetime.now(timezone.utc)-datetime.fromisoformat(a["started_at"])).total_seconds()*1000))
     c.execute("UPDATE training_attempts SET answers=?,status=?,correct=?,elapsed_ms=?,finished_at=? WHERE id=?",(json.dumps(answers),status,int(status=="passed"),elapsed,now(),a["id"]))
 
+def renew_clock(c, aid):
+    row = c.execute("SELECT minutes FROM training_clocks WHERE attempt_id=?", (aid,)).fetchone()
+    if row:
+        deadline = datetime.now(timezone.utc) + timedelta(minutes=row["minutes"])
+        c.execute("UPDATE training_clocks SET deadline=? WHERE attempt_id=?", (deadline.isoformat(), aid))
+
+def expire_clock(c, a, t, received_at):
+    row = c.execute("SELECT deadline FROM training_clocks WHERE attempt_id=?", (a["id"],)).fetchone()
+    if a["status"] != "active" or not row or received_at < datetime.fromisoformat(row["deadline"]):
+        return None
+    elapsed = max(0, int((datetime.fromisoformat(row["deadline"]) - datetime.fromisoformat(a["started_at"])).total_seconds() * 1000))
+    c.execute("UPDATE training_attempts SET status='failed',correct=0,elapsed_ms=?,finished_at=? WHERE id=?",
+              (elapsed,row["deadline"],a["id"]))
+    c.execute("UPDATE training_clocks SET expired=1 WHERE attempt_id=?", (a["id"],))
+    a,t=load_attempt(c,a["id"])
+    return state(a,t,conn=c)
+
+class PerMoveTime(BaseModel):
+    minutes: int = Field(default=5, ge=1, le=120)
+
+@router.post("/attempts/{aid}/clock")
+def start_clock(aid: int, body: PerMoveTime):
+    with connect() as c:
+        c.execute("BEGIN IMMEDIATE")
+        a,t=load_attempt(c,aid)
+        moment=datetime.now(timezone.utc)
+        if a["status"]=="active":
+            deadline=moment + timedelta(minutes=body.minutes)
+            c.execute("INSERT OR IGNORE INTO training_clocks(attempt_id,minutes,deadline) VALUES(?,?,?)",
+                      (aid,body.minutes,deadline.isoformat()))
+        return expire_clock(c,a,t,moment) or state(a,t,conn=c)
+
+@router.post("/attempts/{aid}/clock/expire")
+def timeout_attempt(aid: int):
+    with connect() as c:
+        c.execute("BEGIN IMMEDIATE")
+        a,t=load_attempt(c,aid)
+        return expire_clock(c,a,t,datetime.now(timezone.utc)) or state(a,t,conn=c)
+
 @router.post("/attempts/{aid}/answer")
 def answer(aid:int,body:Answer):
+    received_at=datetime.now(timezone.utc)
     with connect() as c:
         _,item=load_attempt(c,aid)
         special=item["source"]=="endgame"
     if special:
         from chessbuilder.endgames import play_answer
-        return play_answer(aid,body)
+        return play_answer(aid,body,received_at)
     if item["source"]=="book" and body.expected_ply==0:
         prepare_book_attempt(aid)
     alternative=None
@@ -405,6 +463,9 @@ def answer(aid:int,body:Answer):
         a,t=load_attempt(c,aid)
         previous=json.loads(a["answers"])
         if a["status"]!="active" or len(previous)!=body.expected_ply:raise HTTPException(409,"Tentativa ou posição mudou")
+        deadline=c.execute("SELECT deadline FROM training_clocks WHERE attempt_id=?",(aid,)).fetchone()
+        if deadline and received_at>=datetime.fromisoformat(deadline[0]):
+            return timeout_attempt(aid)
         if t["source"]=="personal":
             known={pv[len(previous)] for pv in json.loads(t["solution"]) if pv[:len(previous)]==previous and len(pv)>len(previous)}
             evidence=json.loads(t["evidence"])
@@ -429,6 +490,7 @@ def answer(aid:int,body:Answer):
         if a["status"]!="active":raise HTTPException(409,"Tentativa encerrada")
         answers=json.loads(a["answers"])
         if len(answers)!=body.expected_ply:raise HTTPException(409,"Posição mudou")
+        if expired := expire_clock(c,a,t,received_at):return expired
         b=reconstruct(t["initial_fen"],json.loads(t["history"]))
         for u in answers:b.push_uci(u)
         try:m=chess.Move.from_uci(body.uci)
@@ -459,6 +521,7 @@ def answer(aid:int,body:Answer):
             if len(chosen)==len(answers):finish(c,a,"passed",answers)
             else:
                 c.execute("UPDATE training_attempts SET answers=? WHERE id=?",(json.dumps(answers),aid))
+                renew_clock(c,aid)
         mistake_schema(c)
         if c.execute("SELECT 1 FROM training_mistakes WHERE attempt_id=?",(aid,)).fetchone():
             c.execute("UPDATE training_attempts SET correct=0 WHERE id=? AND status='passed'",(aid,))
@@ -492,6 +555,7 @@ def reveal(aid:int):
     with connect() as c:
         c.execute("BEGIN IMMEDIATE")
         a,t=load_attempt(c,aid)
+        if expired := expire_clock(c,a,t,datetime.now(timezone.utc)):return expired
         if a["status"]=="active":finish(c,a,"abandoned",json.loads(a["answers"]))
         a,t=load_attempt(c,aid)
         return state(a,t,conn=c)
@@ -545,46 +609,184 @@ def generate_masters(body:MasterGenerate):
                 b.push(move)
     return {"added":added,"eligible":eligible,"games_scanned":scanned,"games_with_analysis":total,"next_offset":body.offset+scanned if body.offset+scanned<total else None}
 
+@router.get("/difficulty")
+def training_difficulty():
+    with connect() as c:return difficulty_profile(c)
+
+
+def session_candidates(c, sources, theme, start, end, phase_name, tactics_only, exclude=None):
+    args = []
+    clause = eligible_sql()
+    if tactics_only:
+        clause += " AND t.source IN (?,?,?,?)";args.extend(TACTICAL_SOURCES)
+    if sources:
+        marks = ",".join("?" for _ in sources)
+        clause += f" AND t.source IN ({marks})"
+        args.extend(sources)
+    if phase_name:
+        if phase_name not in PHASES:
+            raise HTTPException(422,"Fase inválida")
+        clause += " AND t.phase=?";args.append(phase_name)
+    if theme:
+        register_theme_filter(c)
+        clause += " AND has_exercise_theme(t.themes,t.source,?)";args.append(theme)
+    if start:
+        clause += " AND substr(COALESCE(g.played_at,t.created_at),1,10)>=?";args.append(start)
+    if end:
+        clause += " AND substr(COALESCE(g.played_at,t.created_at),1,10)<=?";args.append(end)
+    if exclude is not None:
+        clause += " AND t.id<>?";args.append(exclude)
+    sql = """SELECT t.*,EXISTS(SELECT 1 FROM training_attempts a
+        WHERE a.item_id=t.id AND a.status IN ('passed','failed')) AS attempted
+        FROM training_items t LEFT JOIN games g ON g.id=t.game_id WHERE """ + clause
+    return sql,args
+
+
 @router.get("/session-items")
-def session_items(source:str="",theme:str="",start:str="",end:str="",exclude:int|None=None,tactics_only:bool=False,limit:int=Query(100,ge=1,le=200),phase_name:str=""):
+def session_items(source:str="",theme:str="",start:str="",end:str="",exclude:int|None=None,tactics_only:bool=False,limit:int=Query(100,ge=1,le=200),phase_name:str="",difficulty:DifficultyMode="off",seen:str=""):
+    ids=seen.split(",") if seen else []
+    if len(ids)>200 or any(not item.isascii() or not item.isdigit() or len(item)>18 for item in ids):
+        raise HTTPException(422,"Histórico da sessão inválido")
     with connect() as c:
-        args=[];clause=eligible_sql()
-        if tactics_only:clause+=" AND t.source IN (\'personal\',\'historical\',\'lichess\',\'book\')"
-        if source:clause+=" AND t.source=?";args.append(source)
-        if phase_name:
-            if phase_name not in ("opening","middlegame","endgame"):raise HTTPException(422,"Fase inválida")
-            clause+=" AND t.phase=?";args.append(phase_name)
-        if source=="historical":clause+=" AND t.kind=\'historical_tactics\' AND json_extract(t.evidence,\'$.previous_error\') IS NOT NULL"
-        if theme:clause+=" AND EXISTS(SELECT 1 FROM json_each(t.themes) WHERE value=?)";args.append(theme)
-        if start:clause+=" AND substr(COALESCE(g.played_at,t.created_at),1,10)>=?";args.append(start)
-        if end:clause+=" AND substr(COALESCE(g.played_at,t.created_at),1,10)<=?";args.append(end)
-        if exclude:clause+=" AND t.id<>?";args.append(exclude)
-        rows=c.execute("SELECT t.* FROM training_items t LEFT JOIN games g ON g.id=t.game_id WHERE "+clause+" ORDER BY EXISTS(SELECT 1 FROM training_attempts a WHERE a.item_id=t.id AND a.status IN ('passed','failed')), t.id DESC LIMIT ?",(*args,limit))
+        sql,args=session_candidates(c,(source,) if source else (),theme,start,end,phase_name,tactics_only,exclude)
+        if difficulty!="off":
+            c.execute("BEGIN")
+            return [{**public_item(row),"adaptive":info} for row,info in adaptive_selection(c,c.execute(sql,args),difficulty,limit,[int(item) for item in ids])]
+        rows=c.execute(sql+" ORDER BY attempted,t.id DESC LIMIT ?",(*args,limit))
         return [public_item(r) for r in rows]
 
-@router.get("/performance")
-def performance(source:str="",days:int=Query(30,ge=1,le=36500)):
-    from datetime import timedelta
-    cutoff=(datetime.now(timezone.utc)-timedelta(days=days)).isoformat()
+
+class TacticsSelection(BaseModel):
+    source: Literal["","personal","historical","lichess","book"] = ""
+    sources: list[Literal["personal","historical","lichess","book"]] | None = Field(default=None, min_length=1, max_length=4)
+    theme: str = Field(default="", max_length=120)
+    phase_name: Literal["","opening","middlegame","endgame"] = ""
+    start: date | None = None
+    end: date | None = None
+    difficulty: Literal["easy","normal","hard"] = "normal"
+    seen: list[int] = Field(default_factory=list)
+    after: int | None = Field(default=None, ge=1)
+
+
+@router.post("/tactics/next")
+def next_tactic(body: TacticsSelection):
+    if any(not 0 < item <= 2**63-1 for item in body.seen):
+        raise HTTPException(422,"Histórico da sessão inválido")
+    if body.start and body.end and body.start>body.end:
+        raise HTTPException(422,"A data inicial deve vir antes da data final")
     with connect() as c:
-        sql="""SELECT a.*,t.themes,t.source FROM training_attempts a JOIN training_items t ON t.id=a.item_id
+        c.execute("BEGIN")
+        if body.seen or body.after is not None:
+            attempt = c.execute("SELECT item_id,status FROM training_attempts WHERE id=?", (body.after,)).fetchone()
+            if not body.seen or not attempt or attempt["item_id"]!=body.seen[-1] or attempt["status"]=="active":
+                raise HTTPException(409,"Encerre a posição atual antes de avançar")
+        sources = body.sources or ((body.source,) if body.source else ())
+        sql,args = session_candidates(c,sources,body.theme,body.start.isoformat() if body.start else "",
+                                      body.end.isoformat() if body.end else "",body.phase_name,True)
+        choice = adaptive_selection(c,c.execute(sql,args),body.difficulty,1,body.seen,sample=True)
+        if not choice:
+            return None
+        row,info = choice[0]
+        return {**public_item(row),"adaptive":info}
+
+
+def attempt_stats(c):
+    rows=c.execute("""SELECT a.*,t.source,t.themes,t.fen FROM training_attempts a JOIN training_items t ON t.id=a.item_id WHERE a.finished_at IS NOT NULL AND a.correct IS NOT NULL ORDER BY a.finished_at,a.id""").fetchall()
+    seen=set();first=[];repeat=[]
+    for r in rows:
+        position=" ".join(r["fen"].split()[:4])
+        target=repeat if position in seen else first
+        seen.add(position);target.append(r)
+    def stats(xs):
+        n=len(xs);k=sum(r["correct"]==1 and r["hints"]==0 for r in xs)
+        return {"attempts":n,"unassisted_correct":k,"rate":round(k/n,4) if n else None}
+    by_source={}
+    for source in ("personal","lichess","endgame","opening","endgame_recognition","historical","book"):
+        by_source[source]={"novel":stats([r for r in first if r["source"]==source]),"repeat":stats([r for r in repeat if r["source"]==source])}
+    last_by_position={};delayed=[]
+    for r in rows:
+        key=" ".join(r["fen"].split()[:4])
+        when=datetime.fromisoformat(r["finished_at"])
+        if key in last_by_position and (when-last_by_position[key]).total_seconds()>=3*86400:
+            delayed.append(r)
+        last_by_position[key]=when
+    return {"novel":stats(first),"repeat":stats(repeat),"retention_3d":stats(delayed),"by_source":by_source,"unseen_external":by_source["lichess"]["novel"],"elapsed_minutes":round(sum(r["elapsed_ms"] or 0 for r in rows)/60000,1)}
+
+
+def performance_attempts(c,source,start,end=None):
+    sql="""SELECT a.id,a.item_id,a.finished_at,a.correct,a.hints,t.themes,t.source,t.phase,g.speed
+            FROM training_attempts a JOIN training_items t ON t.id=a.item_id LEFT JOIN games g ON g.id=t.game_id
             WHERE a.status IN ('passed','failed','abandoned') AND a.correct IS NOT NULL AND a.finished_at>=?"""
-        args=[cutoff]
-        if source:sql+=" AND t.source=?";args.append(source)
-        rows=c.execute(sql+" ORDER BY a.finished_at DESC,a.id DESC",args).fetchall()
-        groups={}
+    args=[start]
+    if end:sql+=" AND a.finished_at<?";args.append(end)
+    if source:sql+=" AND t.source=?";args.append(source)
+    return c.execute(sql+" ORDER BY a.finished_at DESC,a.id DESC",args)
+
+
+def attempt_context(row):
+    tags=json.loads(row["themes"])
+    phase=next((tag for tag in PHASES if row["source"]=="lichess" and tag in tags),row["phase"])
+    return exercise_themes(tags,row["source"]),phase,row["speed"] or "unknown"
+
+
+@router.get("/performance/timeline")
+def training_timeline(interval:Interval="month",periods:int=Query(12,ge=2,le=60),end:date|None=None,tz:str="UTC",source:str=""):
+    window=calendar_window(interval,periods,end,tz)
+    with connect() as c:
+        def events():
+            for row in performance_attempts(c,source,*query_bounds(window)):
+                themes,phase,speed=attempt_context(row)
+                for theme in themes:
+                    yield row["finished_at"],"own",theme,phase,speed,row["correct"]==1
+        return timeline(window,events())
+
+
+@router.get("/performance")
+def performance(source:str="",days:int=Query(30,ge=1,le=36500),include_positions:bool=False):
+    today=datetime.now(timezone.utc)
+    cutoff=(today-timedelta(days=days)).isoformat()
+    with connect() as c:
+        c.execute("BEGIN")
+        rows=performance_attempts(c,source,cutoff).fetchall()
+        groups={};by_context={}
         for r in rows:
-            for theme in set(json.loads(r["themes"])):
+            themes,position_phase,speed=attempt_context(r)
+            for theme in themes:
                 group=groups.setdefault(theme,{"theme":theme,"attempts":0,"correct":0})
                 group["attempts"]+=1;group["correct"]+=int(r["correct"]==1)
+                context=by_context.setdefault((theme,position_phase,speed),[])
+                context.append({"attempt_id":r["id"],"item_id":r["item_id"],"finished_at":r["finished_at"],
+                                "correct":bool(r["correct"]),"hints":r["hints"],"source":r["source"]})
         pending=c.execute("SELECT COUNT(*) FROM training_items t WHERE t.active=1"+(" AND t.source=?" if source else "")+" AND EXISTS(SELECT 1 FROM training_attempts a WHERE a.item_id=t.id AND a.correct=0 AND a.status!='active' AND a.id=(SELECT MAX(b.id) FROM training_attempts b WHERE b.item_id=t.id AND b.status IN ('passed','failed','abandoned')))",([source] if source else [])).fetchone()[0]
         correct=sum(r["correct"]==1 for r in rows)
-        return {"attempts":len(rows),"correct":correct,"incorrect":len(rows)-correct,"unique_items":len({r["item_id"] for r in rows}),"repeat":pending,"themes":sorted(groups.values(),key=lambda x:(-x["attempts"],x["theme"]))}
+        contexts=[]
+        for (theme,position_phase,speed),attempts in by_context.items():
+            successes=sum(r["correct"] for r in attempts)
+            contexts.append({"theme":theme,"phase":position_phase,"speed":speed,"attempts":len(attempts),
+                             "correct":successes,"incorrect":len(attempts)-successes,
+                             "unique_items":len({r["item_id"] for r in attempts}),
+                             **({"positions":attempts} if include_positions else {})})
+        from chessbuilder.adaptive import practice_profile
+        return {"attempts":len(rows),"correct":correct,"incorrect":len(rows)-correct,
+                "unique_items":len({r["item_id"] for r in rows}),"repeat":pending,
+                "themes":sorted(groups.values(),key=lambda x:(-x["attempts"],x["theme"])),
+                "contexts":sorted(contexts,key=lambda x:(-x["attempts"],x["theme"],x["phase"],x["speed"])),
+                **({"practice":attempt_stats(c),"adaptive_practice":practice_profile(c,today.date())} if include_positions else {})}
+
+@router.get("/attempts/{aid}")
+def review_attempt(aid:int):
+    with connect() as c:
+        c.execute("BEGIN")
+        attempt,item=load_attempt(c,aid)
+        if attempt["correct"] is None or attempt["finished_at"] is None:
+            raise HTTPException(409,"Tentativa sem resultado para revisar")
+        return state(attempt,item,conn=c)
 
 @router.post("/attempts/{aid}/skip")
 def skip_attempt(aid:int):
     with connect() as c:
         c.execute("BEGIN IMMEDIATE");a,t=load_attempt(c,aid)
+        if expired := expire_clock(c,a,t,datetime.now(timezone.utc)):return expired
         if a["status"]!="active":return state(a,t,conn=c)
         return neutral_attempt(c,a,t,"Posição pulada; não contabilizada como erro.")
 
@@ -622,6 +824,7 @@ def historical_study(body:HistoricalStudy):
         key=digest(['historical-study-v2',body.game_id,body.ply,body.mode,solutions])
         insert_item(c,'historical_study',body.game_id,body.ply+1,job['id'] if job else None,board,'historical_line',['middlegame'],solutions,{'title':title,'source_game':body.game_id,'mode':body.mode,'reference':payload.get('best') if payload else None},None,key)
         return {'item_id':c.execute('SELECT id FROM training_items WHERE item_key=?',(key,)).fetchone()[0]}
+
 
 class AttemptEvaluation(BaseModel):
     step:int=Field(ge=0)

@@ -1,0 +1,23 @@
+.performance-timeline { margin-top: 12px; }
+.results-ratio, .performance-timeline { --result-correct: #9bd482; --result-incorrect: #f49b93; }
+.performance-correct, .workspace .stat strong.performance-correct { color: var(--result-correct, #9bd482); }
+.performance-incorrect, .workspace .stat strong.performance-incorrect { color: var(--result-incorrect, #f49b93); }
+.results-ratio { display: grid; gap: 4px; min-width: 10rem; max-width: 18rem; font-variant-numeric: tabular-nums; }
+.results-meter { height: 7px; border-radius: 4px; overflow: hidden; background: var(--result-incorrect); }
+.results-meter span { display: block; height: 100%; background: var(--result-correct); }
+.results-caption { color: var(--muted); font-size: .82rem; }
+.performance-evolution > summary, .performance-timeline details > summary { cursor: pointer; }
+.performance-evolution > summary { font-weight: 700; }
+.performance-timeline .toolbar > label { min-width: 0; max-width: 100%; }
+.performance-timeline select { max-width: 100%; }
+.performance-plot { overflow-x: auto; padding-block: 5px; }
+.performance-plot svg { width: 100%; min-width: 440px; display: block; }
+.performance-axis { font-size: 11px; fill: var(--muted); }
+.performance-axis line { stroke: var(--line); }
+.performance-active-period { fill: var(--panel2); }
+.performance-rate-line { stroke: var(--result-correct); stroke-width: 2; }
+.performance-rate-point, .performance-count-correct { fill: var(--result-correct); }
+.performance-count-incorrect { fill: var(--result-incorrect); }
+.performance-legend { display: flex; gap: 12px; margin-block: 8px 0; }
+.performance-period-detail { margin: 12px 0; }
+.performance-period-detail p { margin: 4px 0; }

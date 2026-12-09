@@ -19,6 +19,7 @@ from pydantic import BaseModel,Field,model_validator
 from chessbuilder.books import folder,material,candidate,infer_book_turn
 from chessbuilder.db import connect
 from chessbuilder.diagram_constraints import reconstruct_labels
+from chessbuilder.diagram_pdf import diagram_glyphs, merida_board, merida_frames, pdf_turn_markers
 from chessbuilder.diagram_style import rank_style
 
 from chessbuilder.diagram_pdf import diagram_glyphs, merida_board, merida_frames, pdf_turn_markers

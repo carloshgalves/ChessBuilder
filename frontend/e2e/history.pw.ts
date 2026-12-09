@@ -7,7 +7,7 @@ test('import, dashboard and review a local game',async({page})=>{
  await page.getByRole('button',{name:'Importar',exact:true}).last().click();
  await expect(page.getByRole('status').filter({hasText:'1 novas'})).toBeVisible();
  await page.getByRole('button',{name:'Visão geral',exact:true}).click();
- await expect(page.getByRole('heading',{name:'Seu xadrez'})).toBeVisible();
+ await expect(page.getByRole('heading',{name:'Seu xadrez, em perspectiva.'})).toBeVisible();
  await expect(page.getByText('Partidas do perfil',{exact:true})).toBeVisible();
  await page.getByRole('button',{name:'Retrospectiva'}).click();
  await expect(page.getByRole('dialog')).toBeVisible();
