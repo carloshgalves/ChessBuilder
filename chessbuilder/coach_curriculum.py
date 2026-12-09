@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field, field_validator
 
 from chessbuilder.db import connect
 from chessbuilder.coach import aggregate, create_session, game_observations, PlanRequest
+from chessbuilder import coach_pedagogy as pedagogy
 
 router = APIRouter(prefix='/api/coach')
 
@@ -21,6 +22,7 @@ class Preferences(BaseModel):
     level: Literal['beginner', 'intermediate', 'advanced', 'master'] = 'intermediate'
     speed: Literal['rapid', 'blitz', 'both'] = 'rapid'
     recent_games: int = Field(default=20, ge=5, le=200)
+    rating: int | None = Field(default=None, ge=400, le=3200)
 
     @field_validator('daily_minutes', 'weekdays')
     @classmethod
@@ -68,7 +70,19 @@ def evidence(c, prefs, today):
         AND speed IN (?,?) AND substr(played_at,1,10)<=?
         ORDER BY played_at DESC,id DESC LIMIT ?''', (*speeds, today.isoformat(), prefs.recent_games)).fetchall()
     rows, coverage = game_observations(c, games)
-    return aggregate(rows, today), coverage
+    priorities = aggregate(rows, today)
+    rating = pedagogy.player_rating(games, prefs.rating, prefs.level)
+    band = pedagogy.band_for(rating['value'])
+    domains = pedagogy.domain_evidence(rows)
+    allocation = pedagogy.allocate(band, domains, coverage['analysed_games'])
+    profile = {
+        'rating': rating, 'band': {k: band[k] for k in ('key', 'label', 'rationale')},
+        # A measured or informed rating sets the study level; otherwise the chosen level stays.
+        'level': prefs.level if rating['source'] == 'level' else band['level'],
+        'domains': domains, **allocation,
+        'focus': pedagogy.study_focus(priorities, rows, games),
+    }
+    return priorities, coverage, profile, band
 
 
 LEVEL_INSTRUCTIONS = {
@@ -89,8 +103,9 @@ CHECKPOINTS = [
 ]
 
 
-def day_plan(prefs, day, priorities):
-    minutes = prefs.daily_minutes if prefs.mode == 'daily' else prefs.weekdays[day.weekday()]
+def day_plan(prefs, day, priorities, profile, band, minutes_by_domain):
+    minutes = pedagogy.day_minutes(prefs, day)
+    level = profile['level']
     method = ('deliberate', 'review', 'deliberate', 'mixed', 'deliberate', 'review', 'mixed')[day.weekday()]
     # The fourth week adds a retrieval check; exact cadence is a product heuristic.
     if (day.isocalendar().week - 1) % 4 == 3 and day.weekday() == 4:
@@ -99,15 +114,25 @@ def day_plan(prefs, day, priorities):
     priority = observed[(day.toordinal() // 2) % min(3, len(observed))] if observed else None
     theme = priority['theme'] if priority and method != 'mixed' else None
     phase = priority['phase'] if priority and method != 'mixed' else None
-    goal = 'general' if method != 'deliberate' else 'conversion' if phase == 'endgame' else 'calculation' if prefs.level in ('advanced', 'master') else 'tactics'
+    goal = 'general' if method != 'deliberate' else 'conversion' if phase == 'endgame' else 'calculation' if level in ('advanced', 'master') else 'tactics'
     focus, instructions = METHODS[method]
+    blocks = [pedagogy.block_details(d, m, band, profile['focus']) for d, m in minutes_by_domain.items()]
+    for block in blocks:
+        if block['domain'] == 'tactics':
+            block['method'] = focus + ': ' + instructions + ' ' + LEVEL_INSTRUCTIONS[level]
     return {
         'day': day.isoformat(), 'minutes': minutes, 'rest': minutes == 0,
-        'focus': 'Descanso' if minutes == 0 else focus,
+        'focus': 'Descanso' if minutes == 0 else ' · '.join(b['label'] for b in blocks),
         'goal': goal, 'method': method, 'theme': theme, 'phase': phase,
-        'speed': prefs.speed,
-        'instructions': 'Dia livre; não acumule uma dívida de exercícios.' if minutes == 0 else instructions + ' ' + LEVEL_INSTRUCTIONS[prefs.level],
+        'speed': prefs.speed, 'blocks': blocks,
+        'exercise_minutes': minutes_by_domain.get('tactics', 0),
+        'instructions': 'Dia livre; não acumule uma dívida de exercícios.' if minutes == 0 else instructions + ' ' + LEVEL_INSTRUCTIONS[level],
     }
+
+
+def plan_days(prefs, today, days, priorities, profile, band):
+    allocation = pedagogy.schedule(prefs, profile['shares'], today, days)
+    return [day_plan(prefs, today + timedelta(days=i), priorities, profile, band, allocation[today + timedelta(days=i)]) for i in range(days)]
 
 
 @router.get('/curriculum')
@@ -115,12 +140,13 @@ def curriculum(weeks: int = Query(1, ge=1, le=4)):
     with connect() as c:
         prefs = load_preferences(c)
         today = local_today(prefs)
-        priorities, coverage = evidence(c, prefs, today)
+        priorities, coverage, profile, band = evidence(c, prefs, today)
     return {
         'preferences': prefs.model_dump(), 'today': today.isoformat(),
         'weekly_minutes': prefs.daily_minutes * 7 if prefs.mode == 'daily' else sum(prefs.weekdays),
-        'days': [day_plan(prefs, today + timedelta(days=i), priorities) for i in range(weeks * 7)],
+        'days': plan_days(prefs, today, weeks * 7, priorities, profile, band),
         'priorities': priorities[:5], 'coverage': coverage, 'checkpoints': CHECKPOINTS,
+        'profile': profile, 'sources': pedagogy.SOURCES,
     }
 
 
@@ -135,15 +161,17 @@ def start_day(body: StartDay):
         today = local_today(prefs)
         if body.day != today:
             raise HTTPException(422, 'Inicie o treino na data de hoje; as outras datas são previsões adaptativas.')
-        priorities, coverage = evidence(c, prefs, today)
-        planned = day_plan(prefs, today, priorities)
+        priorities, coverage, profile, band = evidence(c, prefs, today)
+        planned = plan_days(prefs, today, 1, priorities, profile, band)[0]
     if planned['rest']:
         raise HTTPException(422, 'Hoje é dia de descanso. Altere sua disponibilidade para treinar.')
+    if not planned['exercise_minutes']:
+        raise HTTPException(422, 'Hoje não há bloco de exercícios táticos. Siga os blocos do dia nas seções indicadas.')
     # Cold start admits available exercises; diagnosed plans use the recent-game window.
     return create_session(PlanRequest(
-        minutes=planned['minutes'], day=today.isoformat(),
+        minutes=max(5, planned['exercise_minutes']), day=today.isoformat(),
         speed='rapid_blitz' if prefs.speed == 'both' else prefs.speed,
         mode='latest' if any(p['failures'] for p in priorities) else 'period',
         limit=prefs.recent_games, goal=planned['goal'], focus_theme=planned['theme'],
-        level=prefs.level, practice_mode=planned['method'],
+        level=profile['level'], practice_mode=planned['method'],
     ))

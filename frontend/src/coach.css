@@ -90,3 +90,11 @@
 .coach-curriculum .toolbar { flex-wrap: wrap; }
 .coach-curriculum .toolbar label { min-width: 0; max-width: 100%; }
 .coach-curriculum input, .coach-curriculum select { max-width: 100%; box-sizing: border-box; }
+.coach-profile { margin: 14px 0; padding: 14px; background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; overflow-x: auto; }
+.coach-profile h3 { margin-top: 0; }
+.coach-shares { width: 100%; border-collapse: collapse; font-size: .9rem; }
+.coach-shares th, .coach-shares td { padding: 6px 8px; text-align: left; border-bottom: 1px solid var(--line); }
+.coach-share-bar { display: inline-block; block-size: 8px; margin-inline-end: 6px; background: var(--accent); border-radius: 4px; vertical-align: middle; }
+.coach-blocks { display: grid; gap: 8px; margin: 10px 0 0; padding: 0; list-style: none; }
+.coach-blocks li { padding: 10px; border: 1px solid var(--line); border-radius: 6px; }
+.coach-blocks p { margin: 6px 0; }
