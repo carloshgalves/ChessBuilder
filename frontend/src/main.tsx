@@ -2,23 +2,22 @@ import {useEffect,useState} from 'react'
 import {createRoot} from 'react-dom/client'
 import {Dashboard,Library,Import,Analysis,Training,Coach,Endgames,Repertoire,Woodpecker,Historical,Books,Bots,Tournaments} from './pages'
 import MyProfile from './MyProfile'
-import Events from './Events'
 import Goals from './Goals'
-import {gameLinkWithOrigin} from './navigation'
+import {canonicalSearch,gameLinkWithOrigin} from './navigation'
 import {api} from './api'
 import './style.css'
 import './workspace.css'
 import {Appearance} from './Board'
-const pages={events:Events,profile:MyProfile,dashboard:Dashboard,library:Library,import:Import,analysis:Analysis,training:Training,coach:Coach,goals:Goals,endgames:Endgames,repertoire:Repertoire,woodpecker:Woodpecker,historical:Historical,books:Books,bots:Bots,tournaments:Tournaments}
-const labels={events:'Eventos',profile:'Meu Perfil',dashboard:'Visão geral',library:'Partidas',import:'Importar',analysis:'Análise',training:'Treino',coach:'Treinador',goals:'Objetivos',endgames:'Finais',repertoire:'Aberturas',woodpecker:'Woodpecker',historical:'História',books:'Livros',bots:'Adversários',tournaments:'Torneios'}
+const pages={profile:MyProfile,dashboard:Dashboard,library:Library,import:Import,analysis:Analysis,training:Training,coach:Coach,goals:Goals,endgames:Endgames,repertoire:Repertoire,woodpecker:Woodpecker,historical:Historical,books:Books,bots:Bots,tournaments:Tournaments}
+const labels={profile:'Meu Perfil',dashboard:'Visão geral',library:'Partidas',import:'Importar',analysis:'Análise',training:'Treino',coach:'Treinador',goals:'Objetivos',endgames:'Finais',repertoire:'Aberturas',woodpecker:'Woodpecker',historical:'História',books:'Livros',bots:'Adversários',tournaments:'Torneios'}
 type Page=keyof typeof pages;
-const groups:{label:string,pages:Page[]}[]=[{label:'Meu xadrez',pages:['profile','dashboard','library','import','analysis']},{label:'Treinar',pages:['goals','training','coach','endgames','repertoire','woodpecker']},{label:'Estudar',pages:['historical','events','books']},{label:'Jogar',pages:['bots','tournaments']}]
-const icons:Record<Page,string>={events:'🏆',profile:'♙',dashboard:'▤',library:'♟',import:'↓',analysis:'⌕',training:'♞',coach:'◎',goals:'◉',endgames:'♔',repertoire:'♜',woodpecker:'↻',historical:'♛',books:'▥',bots:'♚',tournaments:'⚑'}
+const groups:{label:string,pages:Page[]}[]=[{label:'Meu xadrez',pages:['profile','dashboard','library','import','analysis']},{label:'Treinar',pages:['goals','training','coach','endgames','repertoire','woodpecker']},{label:'Estudar',pages:['historical','books']},{label:'Jogar',pages:['bots','tournaments']}]
+const icons:Record<Page,string>={profile:'♙',dashboard:'▤',library:'♟',import:'↓',analysis:'⌕',training:'♞',coach:'◎',goals:'◉',endgames:'♔',repertoire:'♜',woodpecker:'↻',historical:'♛',books:'▥',bots:'♚',tournaments:'⚑'}
 type Theme='graphite'|'forest'|'slate'
 const themeLabels:Record<Theme,string>={graphite:'Grafite',forest:'Verde',slate:'Ardósia'}
 function pref(key:string){try{return localStorage.getItem(key)}catch{return null}}
 function save(key:string,value:string){try{localStorage.setItem(key,value)}catch{}}
-function initialPage():Page{const q=new URLSearchParams(location.search);if(q.has('game'))return 'library';if(q.has('exercise'))return 'training';if(q.has('coach'))return 'coach';if(q.has('cycle'))return 'woodpecker';if(q.has('bot'))return 'bots';const p=q.get('page');return p&&Object.prototype.hasOwnProperty.call(pages,p)?p as Page:'dashboard'}
+function initialPage():Page{const search=canonicalSearch(location.search);if(search!==location.search)history.replaceState(history.state,'',location.pathname+search+location.hash);const q=new URLSearchParams(search);if(q.has('game'))return 'library';if(q.has('exercise'))return 'training';if(q.has('coach'))return 'coach';if(q.has('cycle'))return 'woodpecker';if(q.has('bot'))return 'bots';const p=q.get('page');return p&&Object.prototype.hasOwnProperty.call(pages,p)?p as Page:'dashboard'}
 type AutoStatus={enabled:boolean,total_added:number,accounts:{status:string}[]}
 function SyncNotice({open}:{open:()=>void}){const [status,setStatus]=useState<AutoStatus>(),[unread,setUnread]=useState(0);useEffect(()=>{let live=true;let seen:number|undefined;let inFlight=false;async function check(){if(inFlight)return;inFlight=true;try{const s=await api<AutoStatus>('/auto-sync');if(!live)return;setStatus(s);if(seen!==undefined&&s.total_added>seen){const delta=s.total_added-seen;setUnread(n=>n+delta);window.dispatchEvent(new Event('ktk:new-games'))}seen=s.total_added}catch{}finally{inFlight=false}}void check();const timer=setInterval(check,15000);return()=>{live=false;clearInterval(timer)}},[]);if(!status?.enabled||!status.accounts.length)return null;return <button className="sync-notice" title="Sincronização automática de partidas" onClick={()=>{setUnread(0);open()}}>{unread?unread+' novas partidas':status.accounts.some(a=>a.status==='running')?'Sincronizando…':status.accounts.some(a=>a.status==='error')?'Sincronização pendente':'Auto-sync ativo'}</button>}
 function App(){
