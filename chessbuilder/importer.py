@@ -12,6 +12,7 @@ import chess.pgn
 import httpx
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
+from chessbuilder.account_ratings import sync_account_ratings
 from chessbuilder.db import connect
 
 router=APIRouter(prefix="/api")
@@ -219,6 +220,11 @@ def sync_unlocked(source,username,client):
     account=account_id(source,username)
     added=skipped=excluded=0
     errors=[]
+    rating_error=None
+    try:
+        sync_account_ratings(account["id"],source,username,client,request)
+    except (httpx.HTTPError,ValueError,TypeError,AttributeError) as exc:
+        rating_error={"error":"Rating: "+str(exc)}
     def ingest(raw,external,meta):
         nonlocal added,skipped,excluded
         try:
@@ -283,6 +289,7 @@ def sync_unlocked(source,username,client):
                 time.sleep(2**attempt)
         if not errors:
             with connect() as c: c.execute("UPDATE accounts SET cursor=? WHERE id=? AND cursor IS NOT ?",(str(latest),account["id"],str(latest)))
+    if rating_error:errors.append(rating_error)
     return {"added":added,"skipped":skipped,"excluded":excluded,"errors":errors}
 
 class SyncRequest(BaseModel):

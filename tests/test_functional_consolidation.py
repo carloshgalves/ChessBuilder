@@ -42,7 +42,8 @@ def test_historical_events_group_year_and_round(local):
     assert [x["round"] for x in selected["games"]]==["2","10"]
 
 def test_catalog_all_families_are_legal():
-    assert len(FAMILIES)==21
+    assert len(FAMILIES)==22
+    assert 'four-knights' in FAMILIES
     for key in FAMILIES:
         data=family(key)
         assert data["lines"]

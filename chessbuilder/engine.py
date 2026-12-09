@@ -199,6 +199,14 @@ class Worker:
                         worker_status("running",job["id"])
                         if self.shutdown.is_set():return
                         result=analyse_move(engine,board,move,s,eid)
+                        # Compare a hypothetical pass only in small, losing endings.
+                        # The pass is never stored as a playable continuation.
+                        score=result["best"].get("cp")
+                        if (s.level in ("deep","detailed") and score is not None and score<-120
+                                and board.occupied.bit_count()<=6 and not (board.queens|board.rooks) and not board.is_check()):
+                            other=board.copy(stack=False);other.push(chess.Move.null())
+                            info=engine.analyse(other,chess.engine.Limit(nodes=16000))
+                            result["null_move"]=serialize(info,board.turn)
                     with connect() as c:
                         c.execute("BEGIN IMMEDIATE")
                         if c.execute("SELECT status FROM jobs WHERE id=?",(job["id"],)).fetchone()[0]!="running": return

@@ -2,8 +2,9 @@
 from collections import defaultdict
 from statistics import median
 from fastapi import APIRouter,Query
+from chessbuilder.dashboard import dashboard_filters
 from chessbuilder.db import connect
-from chessbuilder.review import filters,select_job,get_analyses,metrics
+from chessbuilder.review import select_job,get_analyses,metrics
 from chessbuilder.replay_timing import annotate_timing
 
 router=APIRouter(prefix="/api")
@@ -34,9 +35,9 @@ def summarize_time(rows):
 
 @router.get("/time-management")
 def time_management(source:str|None=None,speed:str|None=None,account_id:int|None=None,start:str|None=None,end:str|None=None,limit:int=Query(100,ge=1,le=200)):
-    where,args=filters(source=source,speed=speed,account_id=account_id,start=start,end=end)
+    where,args=dashboard_filters(source=source,speed=speed,account_id=account_id,start=start,end=end)
     personal="g.player_color IS NOT NULL" if account_id is None else "EXISTS(SELECT 1 FROM game_accounts ga WHERE ga.game_id=g.id AND ga.account_id=? AND ga.player_color IS NOT NULL)"
-    clauses=where+(" AND " if where else " WHERE ")+personal+" AND g.source!='historical'"
+    clauses=where+" AND "+personal+" AND g.source!='historical'"
     params=[*args]+([account_id] if account_id is not None else [])
     rows=[];games_with_time=0
     with connect() as c:

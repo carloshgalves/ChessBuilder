@@ -1,22 +1,130 @@
 import {useRef,useState} from 'react'
-import TrainingPerformance from './TrainingPerformance'
-import PhaseModelGames from './PhaseModelGames'
-import PuzzleSession from './PuzzleSession'
+import PuzzleSession,{type Tactic} from './PuzzleSession'
 import {api} from './api'
-type Item={id:number}
-type Generation={added:number,eligible:number,games_scanned:number,games_with_analysis:number,games_without_analysis?:number,unstable?:number,next_offset:number|null}
-const themes=[['fork','Garfo','Ataque simultâneo a duas peças','♞'],['pin','Cravada','Restrinja a mobilidade de uma peça','♗'],['mate','Xeque-mate','Encontre a sequência decisiva','♚'],['material','Ganho de material','Capture uma peça ou peão indefeso','♜'],['discovered_attack','Ataque descoberto','Abra uma linha de ataque','♝'],['defense','Defesa','Neutralize a ameaça adversária','♔'],['remove_defender','Remoção do defensor','Elimine a peça que protege o alvo','♟'],['zwischenzug','Lance intermediário','Jogue uma ameaça antes da recaptura','♛']]
-const origins=[['','Todas as táticas'],['personal','Minhas partidas'],['historical','Grandes mestres'],['lichess','Lichess'],['book','Livros']]
+import {ThemeOptions,useThemeCatalog} from './studyThemes'
+
+type Generation={added:number,games_scanned:number,next_offset:number|null}
+const origins=[['personal','Minhas partidas'],['historical','Grandes mestres'],['lichess','Lichess'],['book','Livros']] as const
+type Origin=(typeof origins)[number][0]
+const phases=[['opening','Abertura'],['middlegame','Meio-jogo'],['endgame','Final']]
+
 export default function Training(){
- const [tab,setTab]=useState<'solve'|'stats'|'middlegame'>('solve'),[source,setSource]=useState(''),[start,setStart]=useState(''),[end,setEnd]=useState(''),[size,setSize]=useState(20),[csv,setCsv]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState(''),[message,setMessage]=useState(''),[personalOffset,setPersonalOffset]=useState(0),[masterOffset,setMasterOffset]=useState(0)
+ const {catalog,catalogError}=useThemeCatalog()
+ const groups=Object.fromEntries((catalog?.tactical_groups??[]).map(key=>[key,catalog?.groups[key]??{}]))
+ const [theme,setTheme]=useState('')
+ const [phase,setPhase]=useState(()=>{
+  const value=new URLSearchParams(location.search).get('phase')
+  return phases.some(([key])=>key===value)?value!:''
+ })
+ const [difficulty,setDifficulty]=useState<'easy'|'normal'|'hard'>(()=>({
+  easy:'easy',normal:'normal',hard:'hard',
+ } as const)[localStorage.getItem('cb.training.difficulty') as 'easy'|'normal'|'hard']??'normal')
+ const [continuous,setContinuous]=useState<{first:Tactic,next:(seen:number[],after:number)=>Promise<Tactic|null>}>()
+ const [sources,setSources]=useState<Origin[]>([])
+ const [start,setStart]=useState(''),[end,setEnd]=useState('')
+ const [csv,setCsv]=useState('')
+ const [action,setAction]=useState<{area:'session'|'library',pending:boolean}>({area:'session',pending:false})
+ const busy=action.pending
+ const [error,setError]=useState(''),[message,setMessage]=useState(''),[personalOffset,setPersonalOffset]=useState(0),[masterOffset,setMasterOffset]=useState(0)
  const [ids,setIds]=useState<number[]>(()=>{const id=Number(new URLSearchParams(location.search).get('exercise'));return id>0?[id]:[]})
- const [context]=useState(()=>{const q=new URLSearchParams(location.search);return {mode:q.has('cycle')?'cycle' as const:q.has('session')?'session' as const:'free' as const,id:Number(q.get('cycle')||q.get('session'))||undefined}})
+ const [context]=useState(()=>{
+  const q=new URLSearchParams(location.search)
+  return {mode:q.has('cycle')?'cycle' as const:q.has('session')?'session' as const:'free' as const,id:Number(q.get('cycle')||q.get('session'))||undefined}
+ })
  const lock=useRef(false)
  const post=<T,>(path:string,body:object)=>api<T>('/training'+path,{method:'POST',body:JSON.stringify(body)})
- async function act(fn:()=>Promise<void>){if(lock.current)return;lock.current=true;setBusy(true);setError('');setMessage('');try{await fn()}catch(e){setError(String(e))}finally{lock.current=false;setBusy(false)}}
- async function open(s=source,theme='',phase=''){const rows=await api<Item[]>('/training/session-items?'+new URLSearchParams({source:s,theme,start,end,limit:String(size),tactics_only:'true',phase_name:phase}));if(rows.length)setIds(rows.map(x=>x.id));else setMessage('Nenhuma posição compatível. Gere exercícios ou selecione outra origem.')}
- function close(){setIds([]);if(context.mode!=='free'){location.assign(context.mode==='cycle'?'?cycle='+context.id:'?coach='+context.id);return}if(new URLSearchParams(location.search).has('exercise'))history.replaceState(null,'',location.pathname+'?page=training')}
- async function generate(s:'personal'|'historical'){const r=await post<Generation>(s==='personal'?'/generate':'/generate-masters',s==='personal'?{start:start||null,end:end||null,offset:personalOffset}:{offset:masterOffset});if(s==='personal')setPersonalOffset(r.next_offset??0);else setMasterOffset(r.next_offset??0);setSource(s);setMessage(r.added+' novos exercícios · '+r.games_scanned+' partidas examinadas'+(r.next_offset!==null?' · há mais partidas no próximo lote':''));await open(s)}
- if(ids.length)return <PuzzleSession ids={ids} mode={context.mode} contextId={context.id} onExit={close} onDone={()=>{close();setMessage('Sessão concluída.')}}/>
- return <section className="training-home"><h1>Treinamento tático</h1><div className="toolbar"><button aria-pressed={tab==='solve'} onClick={()=>setTab('solve')}>Resolver exercícios</button><button aria-pressed={tab==='middlegame'} onClick={()=>setTab('middlegame')}>Meio-jogo</button><button aria-pressed={tab==='stats'} onClick={()=>setTab('stats')}>Performance</button></div>{tab==='stats'?<TrainingPerformance/>:tab==='middlegame'?<><div className="panel"><h2>Treino de meio-jogo</h2><p>Pratique exercícios táticos já gerados para posições desta fase.</p><button disabled={busy} onClick={()=>void act(()=>open('', '', 'middlegame'))}>Iniciar exercícios de meio-jogo</button>{message&&<p role="status">{message}</p>}{error&&<p role="alert">{error}</p>}</div><PhaseModelGames phase="middlegame"/></>:<>{error&&<p role="alert">{error}</p>}{message&&<p role="status">{message}</p>}<div className="panel"><h2>Começar sessão</h2><div className="toolbar"><label>Origem<select value={source} onChange={e=>setSource(e.target.value)}>{origins.map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label><label>Exercícios<select value={size} onChange={e=>setSize(+e.target.value)}>{[10,20,50,100].map(n=><option key={n}>{n}</option>)}</select></label><button className="primary-action" disabled={busy} onClick={()=>void act(()=>open())}>Iniciar sessão</button></div><details><summary>Filtrar por data</summary><div className="toolbar"><label>De<input type="date" value={start} onChange={e=>{setStart(e.target.value);setPersonalOffset(0)}}/></label><label>Até<input type="date" value={end} onChange={e=>{setEnd(e.target.value);setPersonalOffset(0)}}/></label></div></details></div><h2>Temas</h2><div className="theme-grid">{themes.map(([key,name,desc,glyph])=><button className="theme-card" key={key} disabled={busy} onClick={()=>void act(()=>open(source,key))}><span className="theme-glyph">{glyph}</span><span><strong>{name}</strong><small>{desc}</small></span></button>)}</div><h2>Gerar novos exercícios</h2><div className="theme-grid"><button className="theme-card" disabled={busy} onClick={()=>void act(()=>generate('personal'))}><span className="theme-glyph">♙</span><span><strong>Dos meus erros</strong><small>Posições das suas partidas analisadas</small></span></button><button className="theme-card" disabled={busy} onClick={()=>void act(()=>generate('historical'))}><span className="theme-glyph">♛</span><span><strong>De grandes mestres</strong><small>Punições táticas verificadas</small></span></button></div><details className="panel"><summary>Importar exercícios externos</summary><label>CSV Lichess<input type="file" accept=".csv" onChange={async e=>{const f=e.target.files?.[0];if(f)setCsv(await f.text())}}/></label><button disabled={busy||!csv} onClick={()=>void act(async()=>{const r=await post<{added:number,invalid:number}>('/puzzles/import',{csv_text:csv});setMessage(r.added+' importados · '+r.invalid+' inválidos');setSource('lichess');await open('lichess')})}>Importar e iniciar</button></details><p className="replay-time-note">Treinamentos de abertura e finais ficam em suas abas próprias. Coleções e repetições ficam no Woodpecker.</p></>}</section>
+
+ async function act(fn:()=>Promise<void>,area:'session'|'library'){
+  if(lock.current)return
+  lock.current=true;setAction({area,pending:true});setError('');setMessage('')
+  try{await fn()}catch(e){setError(String(e))}finally{lock.current=false;setAction({area,pending:false})}
+ }
+ async function open(){
+  if(!sources.length)return
+  const query={sources,theme,start:start||null,end:end||null,phase_name:phase,difficulty}
+  const next=(seen:number[],after?:number)=>post<Tactic|null>('/tactics/next',{...query,seen,after})
+  const first=await next([])
+  if(!first){setMessage('Nenhuma posição compatível. Gere exercícios ou ajuste os filtros.');return}
+  setContinuous({first,next})
+  setIds([first.id])
+ }
+ function close(){
+  setContinuous(undefined);setIds([])
+  if(context.mode!=='free'){location.assign(context.mode==='cycle'?'?cycle='+context.id:'?coach='+context.id);return}
+  if(new URLSearchParams(location.search).has('exercise'))history.replaceState(history.state,'',location.pathname+'?page=training')
+ }
+ async function generate(s:'personal'|'historical'){
+  const r=await post<Generation>(s==='personal'?'/generate':'/generate-masters',s==='personal'?{start:start||null,end:end||null,offset:personalOffset}:{offset:masterOffset})
+  if(s==='personal')setPersonalOffset(r.next_offset??0);else setMasterOffset(r.next_offset??0)
+  setMessage(r.added+' novos exercícios · '+r.games_scanned+' partidas examinadas'+(r.next_offset!==null?' · há mais partidas no próximo lote':''))
+ }
+ if(ids.length)return <PuzzleSession ids={ids} continuous={continuous} mode={context.mode} contextId={context.id}
+  exitLabel={continuous?'Encerrar treino':'Voltar'} onExit={close}
+  onDone={()=>{close();setMessage(continuous?'Você percorreu todas as posições disponíveis para estes filtros.':'Sessão concluída.')}}/>
+
+ const feedback=<>
+  {error&&<p role="alert">{error}</p>}
+  {message&&<p role="status">{message}</p>}
+ </>
+
+ return <section className="training-home">
+  <div className="training-heading"><h1>Táticas</h1></div>
+  <form className="panel tactics-setup" onSubmit={e=>{e.preventDefault();void act(open,'session')}}>
+   <h2>Configurar sessão</h2>
+   <fieldset className="tactics-origins" aria-describedby="tactics-origin-help" disabled={busy}>
+    <legend>Origem dos exercícios</legend>
+    <p id="tactics-origin-help">Marque uma ou mais origens para iniciar.</p>
+    <div className="tactics-origin-options">
+     {origins.map(([key,label])=><label className="checkbox-option" key={key}>
+      <input type="checkbox" checked={sources.includes(key)} onChange={e=>{
+       const checked=e.target.checked
+       setSources(current=>checked?[...current,key]:current.filter(value=>value!==key))
+      }}/>
+      <span>{label}</span>
+     </label>)}
+    </div>
+   </fieldset>
+   <div className="tactics-filters">
+    <label>Tema do exercício<select value={theme} onChange={e=>setTheme(e.target.value)}><option value="">Todos os temas</option><ThemeOptions groups={groups}/></select></label>
+    <label>Fase da partida<select value={phase} onChange={e=>{
+     const value=e.target.value
+     const params=new URLSearchParams({page:'training'})
+     if(value)params.set('phase',value)
+     history.replaceState(history.state,'','?'+params)
+     setPhase(value)
+    }}><option value="">Todas as fases</option>{phases.map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></label>
+    <label>Dificuldade<select value={difficulty} onChange={e=>{
+     const value=e.target.value as typeof difficulty
+     setDifficulty(value)
+     localStorage.setItem('cb.training.difficulty',value)
+    }}>
+     <option value="easy">Acessível</option><option value="normal">Equilibrada</option><option value="hard">Desafiadora</option>
+    </select></label>
+   </div>
+   <details className="tactics-dates"><summary>Filtrar por data</summary><div className="tactics-filters">
+    <label>De<input type="date" value={start} onChange={e=>{setStart(e.target.value);setPersonalOffset(0)}}/></label>
+    <label>Até<input type="date" value={end} onChange={e=>{setEnd(e.target.value);setPersonalOffset(0)}}/></label>
+   </div></details>
+   <div className="tactics-start">
+    <button type="submit" className="primary-action" disabled={busy||!sources.length}>Iniciar sessão</button>
+    {action.area==='session'&&feedback}
+   </div>
+  </form>
+  {catalogError&&<p role="alert">{catalogError}</p>}
+  <details className="panel tactics-library">
+   <summary>Gerar e importar exercícios</summary>
+   <div className="tactics-generate">
+    <button type="button" disabled={busy} onClick={()=>void act(()=>generate('personal'),'library')}>Gerar das minhas partidas</button>
+    <button type="button" disabled={busy} onClick={()=>void act(()=>generate('historical'),'library')}>Gerar de grandes mestres</button>
+   </div>
+   <div className="tactics-import">
+    <label>CSV Lichess<input type="file" accept=".csv" onChange={async e=>{const f=e.target.files?.[0];if(f)setCsv(await f.text())}}/></label>
+    <button type="button" disabled={busy||!csv} onClick={()=>void act(async()=>{
+     const r=await post<{added:number,invalid:number}>('/puzzles/import',{csv_text:csv})
+     setMessage(r.added+' importados · '+r.invalid+' inválidos')
+    },'library')}>Importar CSV</button>
+   </div>
+   {action.area==='library'&&feedback}
+  </details>
+ </section>
 }

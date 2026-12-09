@@ -42,7 +42,7 @@ def test_dashboard_snapshot_changes_only_on_data_write(tmp_path,monkeypatch):
     setup(tmp_path,monkeypatch)
     first=dashboard.dashboard()
     assert dashboard.dashboard() is first
-    g,p=next(parse('[White "A"]\n[Black "B"]\n[Date "2026.11.20"]\n[Result "*"]\n\n1. e4 *'))
+    g,p=next(parse('[White "A"]\n[Black "B"]\n[Date "2026.11.20"]\n[Result "*"]\n\n1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. O-O Be7 6. Re1 *'))
     store(g,p,username="A")
     after=dashboard.dashboard()
     assert after["revision"]>first["revision"] and after["total"]==1

@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest'
-import {gameLinkWithOrigin,reviewReturn} from './navigation'
+import {canonicalSearch,gameLinkWithOrigin,reviewReturn} from './navigation'
 
 describe('retorno da revisão',()=>{
  it('preserva a origem de uma partida aberta durante o treino de finais',()=>{
@@ -14,5 +14,20 @@ describe('retorno da revisão',()=>{
  it('mantém os retornos históricos e não altera links externos',()=>{
   expect(gameLinkWithOrigin('?game=1&from=historical','?page=historical','historical','http://localhost/')).toBeNull()
   expect(gameLinkWithOrigin('https://example.org/?game=1','?page=endgames','endgames','http://localhost/')).toBeNull()
+ })
+})
+
+describe('navegação de treino e estudo',()=>{
+ it('remapeia atalhos antigos mantendo a posição e o recorte',()=>{
+  expect(canonicalSearch('?page=training&view=middlegame')).toBe('?page=training&phase=middlegame')
+  expect(canonicalSearch('?page=training&view=themes&topic=fork&color=white')).toBe('?page=models&topic=fork&color=white')
+  expect(canonicalSearch('?page=training&view=stats')).toBe('?page=dashboard&view=training')
+  expect(canonicalSearch('?page=repertoire&view=lines&family=sicilian&path=e2e4')).toBe('?page=repertoire&family=sicilian&path=e2e4')
+  expect(reviewReturn('?return_to='+encodeURIComponent('?page=training&view=models&topic=pin&selected=12'))).toEqual({
+   search:'?page=models&topic=pin&selected=12&phase=middlegame',label:'Partidas modelo',
+  })
+ })
+ it('mantém os links diretos para exercícios vinculados',()=>{
+  expect(canonicalSearch('?page=training&view=stats&exercise=15&cycle=3')).toBe('?page=training&view=stats&exercise=15&cycle=3')
  })
 })

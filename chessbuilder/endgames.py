@@ -2,6 +2,7 @@
 import json
 import os
 import threading
+from datetime import datetime,timezone
 from pathlib import Path
 import chess
 import chess.engine
@@ -11,7 +12,7 @@ from fastapi import APIRouter,HTTPException
 from pydantic import BaseModel,Field
 from chessbuilder.db import connect
 from chessbuilder.engine import executable,serialize
-from chessbuilder.training import insert_item,load_attempt,state,finish,reconstruct
+from chessbuilder.training import insert_item,load_attempt,state,finish,reconstruct,expire_clock,renew_clock
 
 router=APIRouter(prefix="/api/endgames")
 LOCK=threading.Lock()
@@ -176,10 +177,14 @@ def defense_completed(board,user,goal,remote=False,initial=None):
 def after_move(board,move):
     child=board.copy();child.push(move);return child
 
-def play_answer(aid,body):
+def play_answer(aid,body,received_at=None):
+    received_at=received_at or datetime.now(timezone.utc)
     # Read and perform potentially slow searches outside the database write lock.
     with connect() as c:
-        a,t=load_attempt(c,aid);a,t=dict(a),dict(t)
+        c.execute("BEGIN IMMEDIATE")
+        a,t=load_attempt(c,aid)
+        if expired := expire_clock(c,a,t,received_at):return expired
+        a,t=dict(a),dict(t)
     if t["source"]!="endgame" or a["status"]!="active":raise HTTPException(409,"Tentativa encerrada ou tipo incorreto")
     answers=json.loads(a["answers"])
     if len(answers)!=body.expected_ply:raise HTTPException(409,"Posição mudou")
@@ -216,7 +221,9 @@ def play_answer(aid,body):
             passed=reached or win or (draw and ev["goal"]!="win")
             finish(c,current,"passed" if passed else "failed",answers)
             if passed and c.execute("SELECT 1 FROM training_mistakes WHERE attempt_id=?",(aid,)).fetchone():c.execute("UPDATE training_attempts SET correct=0 WHERE id=?",(aid,))
-        else:c.execute("UPDATE training_attempts SET answers=? WHERE id=?",(json.dumps(answers),aid))
+        else:
+            c.execute("UPDATE training_attempts SET answers=? WHERE id=?",(json.dumps(answers),aid))
+            renew_clock(c,aid)
         store_feedback(c,aid,feedback)
         current,t=load_attempt(c,aid);result=state(current,t,conn=c)
     result["tablebase_after_move"]=v
@@ -268,12 +275,12 @@ class HistoricalEndgame(BaseModel):
 @router.post('/historical-prepare')
 def historical_prepare(body:HistoricalEndgame):
     from chessbuilder.explorer import qualified_model_sql
-    from chessbuilder.tactics import phase
+    from chessbuilder.thematic_games import position_phase
     with connect() as c:
         row=c.execute('SELECT g.white,g.black,m.fen_after FROM games g JOIN moves m ON m.game_id=g.id WHERE g.id=? AND m.ply=? AND '+qualified_model_sql(),(body.game_id,body.ply)).fetchone()
         if not row:raise HTTPException(404,'Posição histórica qualificada não encontrada')
         b=chess.Board(row['fen_after'])
-        if phase(b)!='endgame' or b.is_game_over():raise HTTPException(422,'Posição fora do final jogável')
+        if position_phase(b)!='endgame' or b.is_game_over():raise HTTPException(422,'Posição fora do final jogável')
         v=exact_value(b,body.remote)
         goal=('win' if v['effective']==1 else 'draw' if v['effective']==0 else 'survive') if v and v['effective'] is not None else body.goal
         evidence={'title':row['white']+' × '+row['black'],'theory':'Jogue a posição da partida. Sem tablebase, o objetivo escolhido não é uma avaliação exata.','goal':goal,'remote':body.remote,'initial_value':v,'source_game':body.game_id}
