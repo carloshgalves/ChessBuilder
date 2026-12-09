@@ -99,6 +99,7 @@ def migrate(path=None):
                   category TEXT NOT NULL, rating INTEGER NOT NULL, observed_at INTEGER NOT NULL,
                   PRIMARY KEY(account_id,category));
                 PRAGMA user_version=15; COMMIT;""")
+        conn.execute("CREATE TABLE IF NOT EXISTS coach_preferences(id INTEGER PRIMARY KEY CHECK(id=1),payload TEXT NOT NULL)")
         conn.execute("CREATE TABLE IF NOT EXISTS training_quarantine(item_id INTEGER PRIMARY KEY REFERENCES training_items(id),reason TEXT NOT NULL)")
         conn.execute("CREATE TABLE IF NOT EXISTS training_mistakes(id INTEGER PRIMARY KEY,attempt_id INTEGER NOT NULL REFERENCES training_attempts(id),ply INTEGER NOT NULL,uci TEXT NOT NULL,san TEXT NOT NULL)")
         conn.execute("""CREATE TABLE IF NOT EXISTS training_book_solutions(

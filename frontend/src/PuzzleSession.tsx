@@ -62,6 +62,7 @@ type Props = {
   continuous?: {first:Tactic,next:(seen:number[],after:number)=>Promise<Tactic|null>}
   mode?: 'cycle' | 'session' | 'free'
   contextId?: number
+  hideContext?: boolean
   onDone?: () => void
   onExit?: () => void
   exitLabel?: string
@@ -79,6 +80,7 @@ export default function PuzzleSession({
   continuous,
   mode = 'free',
   contextId,
+  hideContext = false,
   onDone,
   onExit,
   exitLabel = 'Voltar',
@@ -436,7 +438,7 @@ export default function PuzzleSession({
                         ? 'Livro'
                         : a.item.source}
             </small>
-            {a.title && <p>{a.title}</p>}
+            {a.title && (!hideContext || !active) && <p>{a.title}</p>}
             {a.origin && (
               <p>
                 {a.origin.white} × {a.origin.black}
@@ -587,7 +589,7 @@ export default function PuzzleSession({
             </p>
           )}
           {a.completion_reason && <p role="status">{a.completion_reason}</p>}
-          {a.theory && <p>{a.theory}</p>}
+          {a.theory && (!hideContext || !active) && <p>{a.theory}</p>}
           {hintText && <p>{hintText}</p>}
           {error && <p role="alert">{error}</p>}
           {active ? (

@@ -6,6 +6,7 @@ from datetime import date,datetime,timedelta,timezone
 import chess
 from fastapi import APIRouter,HTTPException,Query
 from pydantic import BaseModel,Field
+from typing import Literal
 from chessbuilder.db import connect
 from chessbuilder.review import select_job,get_analyses,filters,mean,metrics
 from chessbuilder.tactics import phase
@@ -15,7 +16,7 @@ from chessbuilder.study_themes import exercise_themes
 from chessbuilder.training import attempt_stats,eligible_sql,now,public_item
 
 router=APIRouter(prefix="/api/coach")
-VERSION="coach-v2"
+VERSION="coach-v3"
 from chessbuilder.adaptive import practice_profile,practice_signal,position_key
 MIN_SAMPLE=8
 
@@ -113,7 +114,7 @@ def phase_summary(rows):
 
 def competitive_transfer(c,rows):
     """Descriptive before/after exposure cohorts, never a causal estimate."""
-    practice=c.execute("""SELECT a.finished_at,t.themes,t.game_id,t.source FROM training_attempts a
+    practice=c.execute("""SELECT a.finished_at,t.themes,t.game_id,t.source,t.phase FROM training_attempts a
         JOIN training_items t ON t.id=a.item_id
         WHERE a.correct=1 AND a.hints=0 AND a.finished_at IS NOT NULL
         ORDER BY a.finished_at,a.id""").fetchall()
@@ -121,29 +122,54 @@ def competitive_transfer(c,rows):
     for p in practice:
         when=date.fromisoformat(p["finished_at"][:10])
         for theme in exercise_themes(json.loads(p["themes"]),p["source"]):
-            if theme not in first:first[theme]=when
+            key=(theme,p["phase"])
+            if key not in first:first[key]=when
             if p["game_id"] is not None:source_games[theme].add(p["game_id"])
     cohorts=defaultdict(lambda:{"before":[],"after":[]})
+    seen=set()
     for row in rows:
         if not row.get("date"):continue
         played=date.fromisoformat(row["date"][:10])
         by_theme=defaultdict(list)
         for f in row["findings"]:by_theme[f["theme"]].append(f)
         for theme,findings in by_theme.items():
-            if theme not in first or row["game_id"] in source_games[theme]:continue
-            delta=(played-first[theme]).days
+            key=(theme,row["phase"])
+            if key not in first or row["game_id"] in source_games[theme]:continue
+            witness=(row["game_id"],row.get("ply"),theme)
+            if witness in seen:continue
+            seen.add(witness)
+            delta=(played-first[key]).days
             if not delta or abs(delta)>30:continue
             bucket="before" if delta<0 else "after"
-            cohorts[(theme,row["phase"],row["speed"] or "unknown")][bucket].append(any(f["kind"] in ("allowed","missed") for f in findings))
+            cohorts[(theme,row["phase"],row["speed"] or "unknown")][bucket].append((row["game_id"],any(f["kind"] in ("allowed","missed") for f in findings)))
     result=[]
     for (theme,ph,speed),cohort in sorted(cohorts.items()):
         before,after=cohort["before"],cohort["after"]
         if not before or not after:continue
-        result.append({"theme":theme,"phase":ph,"speed":speed,"before_n":len(before),"after_n":len(after),"before_rate":sum(before)/len(before),"after_rate":sum(after)/len(after),"confidence":"observed" if min(len(before),len(after))>=MIN_SAMPLE else "limited","first_practice":first[theme].isoformat()})
+        rates=[];counts=[];failures=[]
+        for samples in (before,after):
+            per_game=defaultdict(list)
+            for gid,failed in samples:per_game[gid].append(failed)
+            rates.append(sum(sum(v)/len(v) for v in per_game.values())/len(per_game))
+            counts.append(len(per_game));failures.append(sum(f for _,f in samples))
+        # Independent units are games, not moves. Hoeffding's bounded-means
+        # interval is conservative and avoids pretending correlated plies are trials.
+        delta=rates[1]-rates[0]
+        radius=math.sqrt(math.log(40)/2*(1/counts[0]+1/counts[1]))
+        bounds=[max(-1,delta-radius),min(1,delta+radius)]
+        sufficient=min(len(before),len(after),*counts)>=MIN_SAMPLE
+        evidence="insufficient" if not sufficient else "improving" if bounds[1]<0 else "worsening" if bounds[0]>0 else "inconclusive"
+        result.append({"theme":theme,"phase":ph,"speed":speed,"before_n":len(before),"after_n":len(after),
+            "before_rate":failures[0]/len(before),"after_rate":failures[1]/len(after),
+            "before_interval":wilson(failures[0],len(before)),"after_interval":wilson(failures[1],len(after)),
+            "before_games":counts[0],"after_games":counts[1],"before_game_rate":rates[0],"after_game_rate":rates[1],
+            "game_rate_change_interval":bounds,"evidence":evidence,
+            "confidence":"observed" if sufficient else "limited","first_practice":first[(theme,ph)].isoformat()})
     return result
 
 def read_games(c,speed,start,end,limit,offset=0):
-    where,args=filters(speed=speed,start=start,end=end)
+    where,args=filters(speed=None if speed=="rapid_blitz" else speed,start=start,end=end)
+    if speed=="rapid_blitz":where+=(" AND " if where else " WHERE ")+"g.speed IN ('rapid','blitz')"
     return c.execute("SELECT g.* FROM games g"+where+(" AND " if where else " WHERE ")+"g.player_color IS NOT NULL ORDER BY g.played_at DESC,g.id DESC LIMIT ? OFFSET ?",(*args,limit,offset)).fetchall()
 
 def comparison(current,previous,last,previous_day,include_positions):
@@ -214,6 +240,9 @@ def game_timeline(interval:Interval="month",periods:int=Query(12,ge=2,le=60),end
     ))
 
 class PlanRequest(BaseModel):
+    focus_theme:str|None=Field(default=None,max_length=80)
+    level:Literal["beginner","intermediate","advanced","master"]="intermediate"
+    practice_mode:Literal["deliberate","review","mixed"]="deliberate"
     minutes:int=Field(default=20,ge=5,le=180)
     speed:str|None=None
     goal:str=Field(default="general",pattern="^(general|tactics|defense|conversion|calculation)$")
@@ -250,11 +279,17 @@ def select_plan(c,body,day):
         (SELECT COUNT(*) FROM training_attempts a WHERE a.item_id=t.id AND a.finished_at IS NOT NULL) AS attempted,
         (SELECT MAX(a.finished_at) FROM training_attempts a WHERE a.item_id=t.id AND a.finished_at IS NOT NULL) AS last_attempt,
         (SELECT a.correct FROM training_attempts a WHERE a.item_id=t.id AND a.finished_at IS NOT NULL ORDER BY a.finished_at DESC,a.id DESC LIMIT 1) AS last_correct
-        FROM training_items t LEFT JOIN games g ON g.id=t.game_id LEFT JOIN review_schedule s ON s.item_id=t.id WHERE """+eligible_sql()+""" AND (? IS NULL OR t.source IN ('lichess','endgame','opening','historical','book') OR g.speed=?) ORDER BY t.id""",(body.speed,body.speed)).fetchall()
+        FROM training_items t LEFT JOIN games g ON g.id=t.game_id LEFT JOIN review_schedule s ON s.item_id=t.id WHERE """+eligible_sql()+""" AND (? IS NULL OR t.source IN ('lichess','endgame','opening','historical','book') OR g.speed=? OR (?='rapid_blitz' AND g.speed IN ('rapid','blitz'))) ORDER BY t.id""",(body.speed,body.speed,body.speed)).fetchall()
+    from chessbuilder.coach_matching import prepare_matches
+    from chessbuilder.adaptive import exercise_difficulty
+    matcher=prepare_matches(c,current)
+    matches={}
     ranking=[]
     for r in candidates:
         if body.mode=="latest" and r["source"]=="personal" and r["game_id"] not in selected_ids:continue
         themes=sorted(exercise_themes(json.loads(r["themes"]),r["source"]));minutes=8 if r["source"]=="endgame" else 4 if r["kind"] in ("calculation","conversion") else 3
+        if body.level in ("advanced","master") and r["kind"] in ("calculation","conversion"):
+            minutes=min(body.minutes,6 if body.level=="advanced" else 10)
         last=date.fromisoformat(r["last_attempt"][:10]) if r["last_attempt"] else None
         due=bool(r["scheduled_due"] and r["scheduled_due"][:10]<=day.isoformat()) if r["scheduled_due"] else bool(last and (day-last).days>=(3 if r["last_correct"] else 1))
         if last and not due:continue
@@ -262,13 +297,28 @@ def select_plan(c,body,day):
         if not last and position_key(r["fen"]) in seen_practice:continue
         goal_match=body.goal=="general" or body.goal=="tactics" and any(t!="unclassified" for t in themes) or body.goal==r["kind"]
         weakness=max([priority[(t,r["phase"])] for t in themes] or [0])
-        if body.mode=="latest" and weakness<=0 and r["source"]!="personal":continue
+        if body.mode=="latest" and weakness<=0 and r["source"]!="personal" and body.practice_mode!="mixed" and not due:continue
         practice,reasons=practice_signal(r,profiles)
         if weakness>0:reasons.insert(0,"Prioridade competitiva observada na fase "+r["phase"])
         if due:reasons.insert(0,"Revisão programada")
         if not last and r["source"]=="lichess" and weakness>0:
             practice+=2;reasons.append("Posição externa para praticar o tema")
-        score=min(20,weakness)+(8 if due else 3)+(4 if goal_match else 0)+practice
+        match=matcher(r,themes)
+        if match:
+            matches[r["id"]]=match
+            reasons.append(f"Posição semelhante à partida {match['game_id']}, meio-lance {match['ply']}")
+        focused=body.focus_theme in themes if body.focus_theme else False
+        sufficient=any(p["sufficient"] and p["source"]==r["source"] and p["phase"]==r["phase"] and p["theme"] in themes for p in profiles)
+        prior=0
+        if not sufficient:
+            pool,difficulty=exercise_difficulty(r)
+            target={"beginner":1000,"intermediate":1500,"advanced":2000,"master":2400}[body.level]
+            prior=max(-6,2-abs(difficulty-target)/200)
+            reasons.append("Dificuldade inicial pelo nível informado; ajustar após prática suficiente")
+        if focused:reasons.append("Tema prioritário do ciclo")
+        score=min(20,weakness)+(8 if due else 3)+(4 if goal_match else 0)+practice+prior+(6*match["score"] if match else 0)+(8 if focused else 0)
+        if body.practice_mode=="review" and due:score+=15
+        if body.practice_mode=="mixed" and not last:score+=8
         ranking.append((r,minutes,score,due,themes,reasons))
     selected=[];remaining=body.minutes;used=defaultdict(int);seen_positions=set()
     while ranking:
@@ -276,14 +326,16 @@ def select_plan(c,body,day):
         if not affordable:break
         # Prioritize at least one due review when one fits; afterwards rank
         # by evidence and diversity rather than spending the entire plan on repetitions.
-        due_first=[x for x in affordable if x[3]] if not selected else []
+        due_first=[x for x in affordable if x[3]] if not selected and body.practice_mode!="mixed" else []
+        if body.practice_mode=="mixed":
+            affordable=[x for x in affordable if not x[0]["last_attempt"]] or affordable
         best=max(due_first or affordable,key=lambda x:(x[2]-2*max([used[t] for t in x[4]] or [0]),-x[0]["id"]))
         ranking.remove(best);r,m,score,due,themes,reasons=best
         seen_positions.add(" ".join(r["fen"].split()[:4]))
-        selected.append({"item_id":r["id"],"minutes":m,"reason":"review_due" if due else "new_practice","themes":themes,"priority":round(score,2),"reasons":reasons,"phase":r["phase"],"source":r["source"],"difficulty":r["difficulty"]})
+        selected.append({"item_id":r["id"],"minutes":m,"reason":"review_due" if due else "new_practice","themes":themes,"priority":round(score,2),"reasons":reasons,"phase":r["phase"],"source":r["source"],"difficulty":r["difficulty"],"match":matches.get(r["id"])})
         for t in themes:used[t]+=1
         remaining-=m
-    return {"version":VERSION,"scope":{"mode":body.mode,"limit":body.limit,"speed":body.speed,"game_ids":sorted(selected_ids)},"coverage":coverage,"opening_advice":opening_advice,"goal":body.goal,"minutes":body.minutes,"allocated":body.minutes-remaining,"unallocated":remaining,"items":selected,"roadmap":[{"theme":r["theme"],"phase":r["phase"],"speed":r["speed"],"priority":r["priority"],"opportunities":r["opportunities"],"examples":r["examples"]} for r in priorities[:5]]}
+    return {"version":VERSION,"scope":{"mode":body.mode,"limit":body.limit,"speed":body.speed,"game_ids":sorted(selected_ids)},"coverage":coverage,"opening_advice":opening_advice,"goal":body.goal,"focus_theme":body.focus_theme,"level":body.level,"practice_mode":body.practice_mode,"minutes":body.minutes,"allocated":body.minutes-remaining,"unallocated":remaining,"items":selected,"roadmap":[{"theme":r["theme"],"phase":r["phase"],"speed":r["speed"],"priority":r["priority"],"opportunities":r["opportunities"],"examples":r["examples"]} for r in priorities[:5]]}
 
 def session_state(c,sid):
     s=c.execute("SELECT * FROM coach_sessions WHERE id=?",(sid,)).fetchone()
@@ -297,6 +349,8 @@ def create_session(body:PlanRequest):
     try:day=date.fromisoformat(body.day) if body.day else datetime.now(timezone.utc).date()
     except ValueError:raise HTTPException(422,"Data inválida")
     stored_goal=body.goal if body.mode=="period" and body.limit==100 and body.days==30 else f"{body.goal}:{body.mode}:{body.limit}:{body.days}"
+    if body.focus_theme or body.level!="intermediate" or body.practice_mode!="deliberate":
+        stored_goal+=":"+json.dumps([body.focus_theme,body.level,body.practice_mode],separators=(",",":"))
     if body.mode=="latest":
         from chessbuilder.training import generate,Generate
         with connect() as gc:ids=[g["id"] for g in read_games(gc,body.speed,None,day.isoformat(),body.limit)]
@@ -310,7 +364,7 @@ def create_session(body:PlanRequest):
         if row:
             existing=session_state(c,row["id"])
             # An empty or wholly unstarted obsolete plan can be rebuilt.
-            if existing["completed_at"] or any(x["attempt_id"] for x in existing["items"]) or (existing["items"] and not existing["retired_items"]):return existing
+            if existing["completed_at"] or any(x["attempt_id"] for x in existing["items"]):return existing
             sid=row["id"]
             c.execute("DELETE FROM coach_session_items WHERE session_id=?",(sid,))
             plan=select_plan(c,body,day)

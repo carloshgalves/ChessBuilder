@@ -75,3 +75,26 @@
   .coach-positions ul { max-height: 162px; }
   .coach-position-board { max-width: min(340px, 44dvh); }
 }
+.coach-curriculum fieldset { min-width: 0; border: 1px solid var(--line); border-radius: 8px; padding: 14px; }
+.coach-curriculum legend { padding-inline: 6px; }
+.coach-week-inputs { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 10px; margin-top: 12px; }
+.coach-week-inputs label { display: flex; flex-direction: column; gap: 4px; }
+.coach-week-inputs input { width: 100%; box-sizing: border-box; }
+.coach-calendar { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 245px), 1fr)); gap: 10px; padding: 0; list-style: none; }
+.coach-calendar li { min-width: 0; padding: 14px; background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; overflow-wrap: anywhere; }
+.coach-calendar li[aria-current=date] { border-color: var(--accent); }
+.coach-calendar-title { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+.coach-calendar h4 { margin: 12px 0 5px; }
+.coach-calendar p { font-size: .9rem; }
+.coach-calendar .coach-rest { background: transparent; color: var(--muted); }
+.coach-curriculum .toolbar { flex-wrap: wrap; }
+.coach-curriculum .toolbar label { min-width: 0; max-width: 100%; }
+.coach-curriculum input, .coach-curriculum select { max-width: 100%; box-sizing: border-box; }
+.coach-profile { margin: 14px 0; padding: 14px; background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; overflow-x: auto; }
+.coach-profile h3 { margin-top: 0; }
+.coach-shares { width: 100%; border-collapse: collapse; font-size: .9rem; }
+.coach-shares th, .coach-shares td { padding: 6px 8px; text-align: left; border-bottom: 1px solid var(--line); }
+.coach-share-bar { display: inline-block; block-size: 8px; margin-inline-end: 6px; background: var(--accent); border-radius: 4px; vertical-align: middle; }
+.coach-blocks { display: grid; gap: 8px; margin: 10px 0 0; padding: 0; list-style: none; }
+.coach-blocks li { padding: 10px; border: 1px solid var(--line); border-radius: 6px; }
+.coach-blocks p { margin: 6px 0; }

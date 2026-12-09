@@ -106,6 +106,8 @@ def test_transfer_excludes_source_games_and_same_day(local):
     from chessbuilder.coach import competitive_transfer
     with connect() as c:
         insert_item(c,"lichess",None,None,None,chess.Board(),"calculation",["fork"],[["e2e4"]],{},1500,"transfer")
+        # This fixture trains the same phase as the observed competitive cohort.
+        c.execute("UPDATE training_items SET phase='middlegame' WHERE id=1")
         c.execute("INSERT INTO training_attempts(item_id,started_at,finished_at,correct,status) VALUES(1,'2024-02-01T10:00:00+00:00','2024-02-01T10:01:00+00:00',1,'passed')")
         def observation(gid,day,kind,speed="rapid"):
             return {"game_id":gid,"date":day,"phase":"middlegame","speed":speed,"findings":[{"theme":"fork","kind":kind}]}
