@@ -12,6 +12,21 @@ def test_collections_separate_and_shared_game(tmp_path,monkeypatch):
     assert games(kind="championships",corpus_id=a["corpus_id"],limit=50,offset=0)==[]
     assert games(kind="other",limit=50,offset=0)==[]
     assert {x["kind"] for x in catalog()["corpora"]}=={"champions","championships"}
+
+def test_registered_competitions_are_separate_from_other_collections(tmp_path,monkeypatch):
+    from chessbuilder.events import CATALOG
+
+    monkeypatch.setenv("CHESSBUILDER_DATA_DIR",str(tmp_path));migrate()
+    edition="WorldCup2023"
+    official=import_corpus(Corpus(edition=edition,provenance=CATALOG[edition]["url"],pgn=PGN))
+    custom=import_corpus(Corpus(edition=edition,provenance="Arquivo pessoal",pgn=PGN))
+    rows={row["id"]:row for row in catalog()["corpora"]}
+    assert rows[official["corpus_id"]]["kind"]=="competition"
+    assert rows[custom["corpus_id"]]["kind"]=="other"
+    assert games(kind="other",corpus_id=official["corpus_id"],limit=50,offset=0)==[]
+    assert games(kind="other",corpus_id=custom["corpus_id"],limit=50,offset=0)
+    assert games(kind="competition",corpus_id=official["corpus_id"],limit=50,offset=0)
+
 def test_provision_checkpoints(tmp_path,monkeypatch):
     monkeypatch.setenv("CHESSBUILDER_DATA_DIR",str(tmp_path));migrate()
     calls=[]
