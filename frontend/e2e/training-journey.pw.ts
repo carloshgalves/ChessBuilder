@@ -100,7 +100,7 @@ test('revisão de partida retorna à origem sem redirecionamento externo',async(
 
 test('áreas de treino cabem no celular e apresentam controles acessíveis',async({page},testInfo)=>{
  await page.setViewportSize({width:390,height:844})
- for(const [key,heading] of [['training','Treinamento tático'],['coach','Treinador diário'],['endgames','Treinamento de finais'],['repertoire','Repertório de aberturas'],['woodpecker','Repetição e revisão espaçada']]){
+ for(const [key,heading] of [['training','Treinamento'],['coach','Treinador diário'],['endgames','Treinamento de finais'],['repertoire','Repertório de aberturas'],['woodpecker','Repetição e revisão espaçada']]){
   await page.goto('/?page='+key)
   await expect(page.getByRole('heading',{name:heading,exact:true})).toBeVisible()
   if(key==='repertoire')await expect(page.getByRole('heading',{name:'Variantes principais'})).toBeVisible()

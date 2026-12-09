@@ -20,3 +20,4 @@ dist/
 
 # Public historical snapshots, not personal databases
 !chessbuilder/event_seeds/*.sqlite3.gz
+!tests/fixtures/model_games.pgn

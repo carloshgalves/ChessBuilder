@@ -1,6 +1,6 @@
 """Conservative positional feature contrasts from matched legal continuations."""
 import chess
-from chessbuilder.tactics import legal_line,scan,balance,phase
+from chessbuilder.tactics import legal_line,scan_line,balance,phase
 VERSION="strategy-v2"
 LABELS={
  "pawn_structure":"Estrutura de peões","weak_squares":"Casas centrais vulneráveis",
@@ -97,7 +97,7 @@ def concrete_evidence(b,color,theme):
     return {}
 
 def contextual_contrast(board,good,bad,theme):
-    color=board.turn;a=legal_line(board,good);z=legal_line(board,bad)
+    color=board.turn;a=legal_line(board,good,keep_history=False,max_samples=5);z=legal_line(board,bad,keep_history=False,max_samples=5)
     n=min(len(a),len(z),5)
     if not n:return {}
     if theme=="prophylaxis":color=not color
@@ -108,9 +108,9 @@ def contextual_contrast(board,good,bad,theme):
             "reference_san":[x[3] for x in a[:n]],"compared_san":[x[3] for x in z[:n]],
             "reference_fen":a[n-1][2].fen(),"compared_fen":z[n-1][2].fen()}
 
-def compare_lines(board,good,bad):
+def compare_lines(board,good,bad,*,include_context=True):
     """Compare the same number of plies; no extrapolation from short PVs."""
-    a=legal_line(board,good);z=legal_line(board,bad)
+    a=legal_line(board,good,keep_history=False,max_samples=5);z=legal_line(board,bad,keep_history=False,max_samples=5)
     if len(a)<3 or len(z)<3:return []
     color=board.turn;sample=[i for i in (0,2,4) if i<min(len(a),len(z))]
     if len(sample)<2:return []
@@ -122,13 +122,14 @@ def compare_lines(board,good,bad):
         if min(differences)<threshold:continue
         # Prophylaxis is a measured restriction, not an inferred intention.
         findings.append({"theme":"strategy:"+theme,"label":LABELS[theme],"kind":"missed","confidence":"persistent_contrast","side":"best","evidence":{"before":before[theme],"best":[x[theme] for x in best],"played":[x[theme] for x in played],"plies":[i+1 for i in sample],"best_pv":good[:sample[-1]+1],"played_pv":bad[:sample[-1]+1]},"explanation":f"{LABELS[theme]}: o indicador relativo favorece a linha de referência nos {len(sample)} pontos comparados. A relação causal não está demonstrada."})
-    for f in findings:
-        theme=f["theme"].split(":",1)[1]
-        f["evidence"]["context"]=contextual_contrast(board,good,bad,theme)
+    if include_context:
+        for f in findings:
+            theme=f["theme"].split(":",1)[1]
+            f["evidence"]["context"]=contextual_contrast(board,good,bad,theme)
     # Exchanges/compensation are descriptive evidence, not scored opportunities.
     return findings
 
-def diagnose_strategy(board,move,payload):
+def diagnose_strategy(board,move,payload,*,include_context=True):
     from chessbuilder.review import metrics,win_percent
     out={"version":VERSION,"status":"abstain","findings":[],"type":"unclassified","reason":"insufficient_evidence"}
     m=metrics(payload);best=payload.get("best",{});actual=payload.get("played",{})
@@ -143,17 +144,17 @@ def diagnose_strategy(board,move,payload):
         if not alt:return out
         good,bad=actual.get("pv",[]),alt["pv"];kind="exploited";loss=win_percent(actual)-win_percent(alt)
     elif loss<5 or good[:1]==bad[:1]:return out
-    a=legal_line(board,good);z=legal_line(board,bad)
+    a=legal_line(board,good,keep_history=False,max_samples=8);z=legal_line(board,bad,keep_history=False,max_samples=8)
     if len(a)<3 or len(z)<3:return out
     # Tactical outcomes dominate positional attribution. Avoid labelling a
     # missing piece, mate or forced combination a purely strategic error.
     own=board.turn
-    if any(scan(board,pv,c)["confirmed"] for pv in (good,bad) for c in (own,not own)):
+    if any(scan_line(board,steps,c)["confirmed"] for steps in (a,z) for c in (own,not own)):
         out["reason"]="tactical_witness";return out
     n=min(5,len(a),len(z))
     if any(abs(balance(a[i][2],own)-balance(z[i][2],own))>1 for i in range(n)):
         out["reason"]="material_disparity";return out
-    findings=compare_lines(board,good,bad)
+    findings=compare_lines(board,good,bad,include_context=include_context)
     for f in findings:f["kind"]=kind;f["severity_pp"]=round(loss,2)
     out.update({"status":"contrast" if findings else "abstain","findings":findings,"type":("technical_candidate" if phase(board)=="endgame" else "strategic_candidate") if findings else "unclassified","reason":"persistent_feature" if findings else "no_persistent_feature","tradeoff":{"material":[balance(a[n-1][2],own),balance(z[n-1][2],own)],"pieces":[len(a[n-1][2].piece_map()),len(z[n-1][2].piece_map())]}})
     return out

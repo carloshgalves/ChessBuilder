@@ -1,18 +1,63 @@
 import {useEffect,useState} from 'react'
 import {api} from './api'
 import PuzzleSession from './PuzzleSession'
-type Game={id:number,white:string,black:string,result:string,played_at:string|null,ply:number,topics:string[]}
-type Result={games:Game[],has_more:boolean}
-const labels:Record<string,string>={pawn_structure:'Peões isolados ou dobrados',passed_pawns:'Peões passados',open_files:'Torres em colunas abertas ou semiabertas',bishop_pair:'Par de bispos',king_safety:'Rei com casas atacadas',pawns:'Peões',minor:'Peças menores',rooks:'Torres',queens:'Damas'}
-const themes={middlegame:['pawn_structure','passed_pawns','open_files','bishop_pair','king_safety'],endgame:['pawns','minor','rooks','queens']}
-const guidance:Record<string,string>={pawn_structure:'Observe as casas que os peões controlam, suas possíveis fraquezas e a atividade das peças.',passed_pawns:'Observe como o peão pode avançar e quais peças conseguem apoiá-lo ou bloqueá-lo.',open_files:'Compare a atividade das torres e os pontos de entrada nas colunas.',bishop_pair:'Compare as diagonais disponíveis e as casas controladas pelos bispos.',king_safety:'Examine os defensores, as casas atacadas e as linhas abertas perto dos reis.',pawns:'Compare a oposição, as casas-chave e a corrida à promoção.',minor:'Examine o bloqueio dos peões e a coordenação entre rei e peça menor.',rooks:'Observe a atividade das torres, os cortes do rei e os peões passados.',queens:'Controle as casas de promoção e avalie os xeques disponíveis.'}
-export default function PhaseModelGames({phase}:{phase:'middlegame'|'endgame'}){
- const [offset,setOffset]=useState(0),[data,setData]=useState<Result>(),[error,setError]=useState(''),[busy,setBusy]=useState(false),[exercise,setExercise]=useState(0),[goal,setGoal]=useState('draw'),[remote,setRemote]=useState(false),[topic,setTopic]=useState(''),[mode,setMode]=useState('historical')
- useEffect(()=>{let active=true;setData(undefined);setError('');api<Result>('/explorer/model-positions?'+new URLSearchParams({phase_name:phase,offset:String(offset),limit:'20',topic})).then(d=>{if(active)setData(d)}).catch(e=>{if(active)setError(String(e))});return()=>{active=false}},[phase,offset,topic])
- async function practice(g:Game){if(busy)return;setBusy(true);setError('');try{const path=phase==='endgame'?'/endgames/historical-prepare':'/training/historical-study';const body=phase==='endgame'?{game_id:g.id,ply:g.ply,goal,remote}:{game_id:g.id,ply:g.ply,mode};const r=await api<{item_id:number}>(path,{method:'POST',body:JSON.stringify(body)});setExercise(r.item_id)}catch(e){setError(String(e))}finally{setBusy(false)}}
+
+type Game={id:number,white:string,black:string,result:string,year:string|null,ply:number}
+type Result={games:Game[],total:number,indexing:boolean}
+const topics=[['any','Todos'],['pawns','Peões'],['minor','Peças menores'],['rooks','Torres'],['queens','Damas']]
+const pageSize=20
+
+export default function PhaseModelGames(){
+ const [offset,setOffset]=useState(0),[data,setData]=useState<Result>(),[error,setError]=useState('')
+ const [busy,setBusy]=useState(false),[exercise,setExercise]=useState(0),[goal,setGoal]=useState('draw')
+ const [remote,setRemote]=useState(false),[topic,setTopic]=useState('any')
+ useEffect(()=>{
+  const abort=new AbortController()
+  const query=new URLSearchParams({phase:'endgame',topic,offset:String(offset),limit:String(pageSize),exercise:'true'})
+  setData(undefined);setError('')
+  let timer:ReturnType<typeof setTimeout>
+  async function load(){
+   try{
+    const result=await api<Result>('/explorer/thematic-games?'+query,{signal:abort.signal})
+    if(abort.signal.aborted)return
+    setData(result)
+    if(result.indexing)timer=setTimeout(()=>void load(),1500)
+   }catch(e){if(!abort.signal.aborted)setError(String(e))}
+  }
+  void load()
+  return ()=>{abort.abort();clearTimeout(timer)}
+ },[offset,topic])
+ async function practice(g:Game){
+  if(busy)return
+  setBusy(true);setError('')
+  try{
+   const result=await api<{item_id:number}>('/endgames/historical-prepare',{
+    method:'POST',body:JSON.stringify({game_id:g.id,ply:g.ply,goal,remote}),
+   })
+   setExercise(result.item_id)
+  }catch(e){setError(String(e))}
+  finally{setBusy(false)}
+ }
  if(exercise)return <PuzzleSession ids={[exercise]} onExit={()=>setExercise(0)} onDone={()=>setExercise(0)}/>
- return <div className="panel"><h2>Posições de campeões e GMs</h2><p>{phase==='middlegame'?'Reproduza a continuação histórica e depois estude a partida. A jogada histórica não é apresentada como a única jogada correta.':'Jogue a posição contra o motor. O objetivo só é confirmado como resultado teórico quando houver tablebase disponível.'}</p>
- <div className="toolbar"><label>Tema observado<select value={topic} onChange={e=>{setTopic(e.target.value);setOffset(0)}}><option value="">Todos</option>{themes[phase].map(t=><option value={t} key={t}>{labels[t]}</option>)}</select></label>{phase==='middlegame'&&<label>Modo<select value={mode} onChange={e=>setMode(e.target.value)}><option value="historical">Reproduzir partida</option><option value="engine">Praticar linha analisada</option></select></label>}</div><p>Os temas descrevem características da posição; não afirmam o plano ou a intenção do jogador.</p>{phase==='endgame'&&<div className="toolbar"><label>Objetivo sem tablebase<select value={goal} onChange={e=>setGoal(e.target.value)}><option value="draw">Empatar ou vencer</option><option value="win">Vencer</option></select></label><label><input type="checkbox" checked={remote} onChange={e=>setRemote(e.target.checked)}/> Consultar tablebase online</label></div>}
- {topic&&<p>{guidance[topic]}</p>}{error&&<p role="alert">{error}</p>}{!data&&!error?<p role="status">Buscando posições no acervo…</p>:data&&<>{!data.games.length&&<p>Nenhuma posição encontrada nesta página.</p>}{data.games.map(g=><p key={g.id}><a href={'?game='+g.id+'&ply='+g.ply+'&return_to='+encodeURIComponent('?page='+(phase==='middlegame'?'training':'endgames'))}>{g.white} × {g.black}</a> · {g.result} · {g.played_at?.slice(0,10)||'Data desconhecida'} · {g.topics.map(t=>labels[t]).join(', ')||'Sem tema identificado'} <button disabled={busy} onClick={()=>void practice(g)}>Praticar posição</button></p>)}{(offset>0||data.has_more)&&<div className="toolbar"><button disabled={!offset} onClick={()=>setOffset(n=>Math.max(0,n-20))}>Anteriores</button><span>{offset+1}–{offset+data.games.length}</span><button disabled={!data.has_more} onClick={()=>setOffset(n=>n+20)}>Próximas</button></div>}</>}
+ return <div className="panel">
+  <h2>Exercícios com posições de campeões e GMs</h2>
+  <div className="toolbar">
+   <label>Tipo de final<select value={topic} onChange={e=>{setTopic(e.target.value);setOffset(0)}}>{topics.map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></label>
+   <label>Objetivo sem tablebase<select value={goal} onChange={e=>setGoal(e.target.value)}><option value="draw">Empatar ou vencer</option><option value="win">Vencer</option></select></label>
+   <label className="checkbox-option"><input type="checkbox" checked={remote} onChange={e=>setRemote(e.target.checked)}/> Consultar tablebase online</label>
+  </div>
+  {error&&<p role="alert">{error}</p>}
+  {!data&&!error&&<p role="status">Buscando posições…</p>}
+  {data?.indexing&&<p role="status">Indexando o acervo local…</p>}
+  {data&&!data.indexing&&!data.games.length&&<p>Nenhuma posição encontrada.</p>}
+  {data?.games.map(g=><p key={g.id}>
+   <a href={'?'+new URLSearchParams({game:String(g.id),ply:String(g.ply),return_to:'?page=endgames'})}>{g.white} × {g.black}</a> · {g.result}{g.year&&' · '+g.year}{' '}
+   <button disabled={busy} onClick={()=>void practice(g)}>Praticar posição</button>
+  </p>)}
+  {data&&(offset>0||data.total>pageSize)&&<div className="toolbar">
+   <button disabled={!offset} onClick={()=>setOffset(n=>Math.max(0,n-pageSize))}>Anteriores</button>
+   <span>{offset+1}–{offset+data.games.length}</span>
+   <button disabled={offset+pageSize>=data.total} onClick={()=>setOffset(n=>n+pageSize)}>Próximas</button>
+  </div>}
  </div>
 }
