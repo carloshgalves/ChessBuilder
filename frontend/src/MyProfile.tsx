@@ -1,5 +1,6 @@
 import {useEffect,useState} from 'react'
 import {api} from './api'
+import {watchStatsRevision} from './statsRevision'
 type Fed='fide'|'cbx'
 type Tab=Fed|'lichess'|'chess.com'
 type Ratings={standard:number|null,rapid:number|null,blitz:number|null,period:string,source:string}
@@ -13,8 +14,19 @@ const send=<T,>(path:string,body:object,method='PUT')=>api<T>('/my-profile'+path
 const v=(n:number|null|undefined)=>n??'—'
 export default function MyProfile(){
  const [p,setP]=useState<Profile>(),[tab,setTab]=useState<Tab>('fide'),[id,setId]=useState(''),[ratings,setRatings]=useState({standard:'',rapid:'',blitz:'',period:''}),[busy,setBusy]=useState(false),[error,setError]=useState('')
- async function refresh(){setP(await api<Profile>('/my-profile'))}
- useEffect(()=>{void refresh().catch(e=>setError(String(e)))},[])
+ const online=tab==='lichess'||tab==='chess.com'
+ async function refresh(signal?:AbortSignal){
+  const profile=await api<Profile>('/my-profile',{signal})
+  if(!signal?.aborted)setP(profile)
+ }
+ useEffect(()=>{
+  if(online)return watchStatsRevision((_,signal)=>refresh(signal),setError)
+  const controller=new AbortController()
+  void refresh(controller.signal).catch(e=>{
+   if(!controller.signal.aborted)setError(String(e))
+  })
+  return ()=>controller.abort()
+ },[online])
  useEffect(()=>{if(p&&(tab==='fide'||tab==='cbx')){setId(p[tab].external_id??'');const r=p[tab].ratings;setRatings({standard:String(r?.standard??''),rapid:String(r?.rapid??''),blitz:String(r?.blitz??''),period:r?.period??''})}},[p,tab])
  async function act(fn:()=>Promise<void>){if(busy)return;setBusy(true);setError('');try{await fn();await refresh()}catch(e){setError(String(e))}finally{setBusy(false)}}
  const fed=tab==='fide'||tab==='cbx'?p?.[tab]:undefined

@@ -19,6 +19,49 @@ def test_aggregate_uses_opportunities_not_labels():
     assert wilson(1,1)[0]<0.25
     assert result["expected_score_loss"]==0.2
 
+def test_centipawn_loss_uses_only_available_numeric_evaluations():
+    from chessbuilder.coach import phase_summary
+
+    def observation(ply, kind, cp_loss):
+        return {"game_id":1,"ply":ply,"phase":"middlegame","speed":"rapid","loss":25,
+                "expected_loss":None,"cp_loss":cp_loss,"findings":[{"theme":"mate","kind":kind}]}
+
+    rows=[observation(1,"missed",200),observation(3,"allowed",None),
+          observation(5,"missed",80),observation(7,"exploited",8)]
+    competence=aggregate(rows)[0]
+    assert competence["failures"]==3 and competence["opportunities"]==4
+    assert competence["mean_loss_cp"]==140 and competence["cp_loss_samples"]==2
+    phase=phase_summary(rows)[0]
+    assert phase["mean_loss_cp"]==96 and phase["cp_loss_samples"]==3
+
+def test_report_lists_every_position_behind_mate_diagnosis(local):
+    from chessbuilder.importer import parse,store
+
+    fen="r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 18"
+    for day in range(1,6):
+        san,result=("Qxf7#","1-0") if day==3 else ("Qh4","0-1")
+        control="300+0" if day==5 else "900+0"
+        pgn=(f'[White "Alice"]\n[Black "Bob {day}"]\n[Date "2024.06.0{day}"]\n'
+             f'[FEN "{fen}"]\n[SetUp "1"]\n[TimeControl "{control}"]\n[Result "{result}"]\n\n18. {san} {result}')
+        game,raw=next(parse(pgn))
+        store(game,raw,username="Alice")
+        best={"cp":None,"mate":1,"pv":["h5f7"]}
+        played=best if day==3 else {"cp":20,"mate":None,"pv":["h5h4"]}
+        with connect() as c:
+            job=c.execute("INSERT INTO jobs(game_id,settings,status) VALUES(?,'{}','done')",(day,)).lastrowid
+            c.execute("INSERT INTO move_analysis VALUES(?,1,?)",(job,json.dumps({
+                "perspective":"white","best":best,"played":played,"alternatives":[],
+            })))
+
+    result=report(speed="rapid",days=30,limit=20,end="2024-06-05",mode="latest",include_positions=True)
+    mate=next(group for group in result["competencies"] if group["theme"]=="mate")
+    assert (mate["phase"],mate["speed"],mate["failures"],mate["opportunities"])==("middlegame","rapid",3,4)
+    assert mate["mean_loss_cp"] is None
+    assert [(p["game_id"],p["ply"],p["failed"],p["san"]) for p in mate["positions"]]==[
+        (4,1,True,"Qh4"),(3,1,False,"Qxf7#"),(2,1,True,"Qh4"),(1,1,True,"Qh4"),
+    ]
+    assert mate["positions"][1]["move_number"]==18
+
 def test_plan_persistence_and_completion(local):
     with connect() as c:
         b=chess.Board()
@@ -63,6 +106,8 @@ def test_transfer_excludes_source_games_and_same_day(local):
     from chessbuilder.coach import competitive_transfer
     with connect() as c:
         insert_item(c,"lichess",None,None,None,chess.Board(),"calculation",["fork"],[["e2e4"]],{},1500,"transfer")
+        # This fixture trains the same phase as the observed competitive cohort.
+        c.execute("UPDATE training_items SET phase='middlegame' WHERE id=1")
         c.execute("INSERT INTO training_attempts(item_id,started_at,finished_at,correct,status) VALUES(1,'2024-02-01T10:00:00+00:00','2024-02-01T10:01:00+00:00',1,'passed')")
         def observation(gid,day,kind,speed="rapid"):
             return {"game_id":gid,"date":day,"phase":"middlegame","speed":speed,"findings":[{"theme":"fork","kind":kind}]}

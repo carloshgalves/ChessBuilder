@@ -143,8 +143,56 @@ def model_positions(phase_name:str=Query(pattern="^(middlegame|endgame)$"),limit
 @router.get("/thematic-games")
 def thematic_games(phase: str, topic: str, color: str = "", player: str = "",
                    path: str = Query("", max_length=3072), scope: str = "masters", exercise: bool = False,
+                   opening: str = Query("", max_length=120),
                    limit: int = Query(20, ge=1, le=100), offset: int = Query(0, ge=0)):
     from chessbuilder.thematic_games import find_games
 
     return find_games(phase, topic, scope=scope, color=color, player=player,
-                      path=path, limit=limit, offset=offset, exercise=exercise)
+                      path=path, opening=opening, limit=limit, offset=offset, exercise=exercise)
+
+@router.get("/themes")
+def theme_catalog():
+    from chessbuilder.opening_catalog import FAMILIES
+    from chessbuilder.study_themes import ENGINE_ONLY, GROUPS, TACTICAL_GROUPS, theme_groups
+    return {"groups": GROUPS, "engine_only": sorted(ENGINE_ONLY),
+            "all_groups": theme_groups(), "tactical_groups": TACTICAL_GROUPS,
+            "openings": [{"key": key, "name": entry[0]} for key, entry in FAMILIES.items()]}
+
+@router.get("/games/{gid}/themes")
+def game_themes(gid: int):
+    from chessbuilder.study_themes import LABELS
+    from chessbuilder.thematic_games import initialize
+    with connect() as c:
+        if not c.execute("SELECT 1 FROM games WHERE id=?",(gid,)).fetchone():
+            raise HTTPException(404,"Partida inexistente")
+        initialize(c)
+        pending=bool(c.execute("SELECT 1 FROM study_pending WHERE game_id=? UNION ALL SELECT 1 FROM study_refresh WHERE game_id=?",(gid,gid)).fetchone())
+        rows=c.execute("SELECT phase,topic,color,ply,engine_move FROM study_hits WHERE game_id=? ORDER BY ply,topic",(gid,))
+        return {"indexing":pending,"themes":[{**dict(r),"label":LABELS.get(r["topic"],r["topic"])} for r in rows]}
+
+@router.post("/themes/analyze")
+def analyze_sample(scope: str = "masters", opening: str = Query("", max_length=120),
+                   player: str = Query("",max_length=120), limit: int = Query(5, ge=1, le=20)):
+    from chessbuilder.engine import enqueue, QueueRequest, executable
+    from chessbuilder.thematic_games import initialize, library_filter, opening_filter, SCOPES
+    if scope not in SCOPES:raise HTTPException(422,"Acervo inválido")
+    if not executable():raise HTTPException(409,"Stockfish não configurado")
+    with connect() as c:
+        initialize(c)
+        clauses=[library_filter(scope), "EXISTS(SELECT 1 FROM moves m WHERE m.game_id=g.id)",
+                 """NOT EXISTS(SELECT 1 FROM jobs j WHERE j.game_id=g.id AND (j.status IN ('queued','running')
+                     OR (j.status='done' AND json_extract(j.settings,'$.level') IN ('deep','detailed'))))"""]
+        args=[]
+        if opening:
+            clause,params=opening_filter(opening)
+            clauses.append(clause);args.extend(params)
+        if player:
+            clauses.append("EXISTS(SELECT 1 FROM study_players p WHERE p.game_id=g.id AND p.name=?)")
+            args.append(player)
+        ids=[r[0] for r in c.execute("SELECT g.id FROM games g WHERE "+" AND ".join(clauses)
+                                     +" ORDER BY g.played_at DESC,g.id DESC LIMIT ?",(*args,limit))]
+    count=0
+    for gid in ids:
+        job=enqueue(QueueRequest(game_id=gid,level="deep",threads=1,hash_mb=32,auto_deepen=False))
+        count+=job["queued"]+job["resumed"]
+    return {"queued":count}

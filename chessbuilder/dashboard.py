@@ -8,6 +8,12 @@ from chessbuilder.db import connect,db_path
 from chessbuilder.review import filters,select_job,get_analyses,metrics,METRIC_VERSION
 
 router=APIRouter(prefix="/api")
+MIN_GAME_PLIES=11
+
+def dashboard_filters(source=None,speed=None,account_id=None,start=None,end=None):
+    where,args=filters(source=source or "nonhistorical",speed=speed,account_id=account_id,start=start,end=end)
+    # Finding the 11th recorded ply is enough, even if the numbering has gaps.
+    return where+" AND EXISTS(SELECT 1 FROM moves m WHERE m.game_id=g.id LIMIT 1 OFFSET ?)", [*args,MIN_GAME_PLIES-1]
 
 def outcome(g):
     if not g["player_color"]: return None
@@ -148,7 +154,7 @@ def dashboard(source:str|None=None,speed:str|None=None,account_id:int|None=None,
 def _dashboard(source,speed,account_id,start,end):
     a,b=parse_day(start),parse_day(end)
     if a and b and a>b:raise HTTPException(422,"Período inválido")
-    where,args=filters(source=source or "nonhistorical",speed=speed,account_id=account_id,start=start,end=end)
+    where,args=dashboard_filters(source=source,speed=speed,account_id=account_id,start=start,end=end)
     def perspective(c,rows):
         if account_id is None:return rows
         links={r["game_id"]:r["player_color"] for r in c.execute("SELECT game_id,player_color FROM game_accounts WHERE account_id=?",(account_id,))}
@@ -164,7 +170,7 @@ def _dashboard(source,speed,account_id,start,end):
         if a and b:
             duration=(b-a).days+1
             prev_start=(a-timedelta(days=duration)).date().isoformat();prev_end=(a-timedelta(days=1)).date().isoformat()
-            w,p=filters(source=source or "nonhistorical",speed=speed,account_id=account_id,start=prev_start,end=prev_end)
+            w,p=dashboard_filters(source=source,speed=speed,account_id=account_id,start=prev_start,end=prev_end)
             previous=c.execute("SELECT g.* FROM games g"+w+" ORDER BY g.played_at IS NULL,g.played_at,g.id",p).fetchall()
             s=summarize_history(perspective(c,previous),c)
             result["previous"]={"start":prev_start,"end":prev_end,"total":s["total"],"accuracy":s["accuracy"],"outcomes":s["outcomes"],"conversion":s["conversion"]}

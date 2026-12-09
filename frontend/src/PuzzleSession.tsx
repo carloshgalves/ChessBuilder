@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import Board from './Board'
 import { api } from './api'
-import { candidateScore, whiteShare } from './FreeAnalysis'
+import EvaluationBar from './EvaluationBar'
 import './replay.css'
 export type ExerciseItem = {
   id: number
@@ -16,10 +16,15 @@ export type ExerciseItem = {
 type Score = { cp: number | null; mate: number | null; pv: string[] }
 type Evaluation = { fen: string; turn: string; candidates: Score[] }
 type Attempt = {
+  started_at?: string
+  elapsed_ms?: number | null
+  clock?: {minutes: number; deadline: string; expired: number}
   history: { uci: string; san: string; move_number: number; color: string }[]
   positions: string[]
   invalid_reason?: string
   completion_reason?: string
+  solution_source?: 'author' | 'engine' | null
+  solution_page?: number | null
   title?: string | null
   id: number
   item: ExerciseItem
@@ -49,24 +54,40 @@ type Attempt = {
   objective?: string
   theory?: string
   move_feedback?: { san: string; outcome: string | null }
-  evidence?: { historical_san?: string; note?: string }
+  evidence?: { historical_san?: string; note?: string; material_id?: number }
 }
+export type Tactic = {id:number,adaptive:{pool:'local'|'lichess',puzzle:number,rating:number,target:number,samples:number}}
 type Props = {
   ids: number[]
+  continuous?: {first:Tactic,next:(seen:number[],after:number)=>Promise<Tactic|null>}
   mode?: 'cycle' | 'session' | 'free'
   contextId?: number
+  hideContext?: boolean
   onDone?: () => void
   onExit?: () => void
   exitLabel?: string
 }
+const defaultMinutes = () => {
+  const value = Number(localStorage.getItem('cb.training.move-minutes'))
+  return Number.isInteger(value) && value >= 1 && value <= 120 ? value : 5
+}
+function clockText(ms: number) {
+  const seconds = Math.max(0, Math.floor(ms / 1000))
+  return Math.floor(seconds / 60) + ':' + (seconds % 60).toString().padStart(2, '0')
+}
 export default function PuzzleSession({
   ids,
+  continuous,
   mode = 'free',
   contextId,
+  hideContext = false,
   onDone,
   onExit,
   exitLabel = 'Voltar',
 }: Props) {
+  const [picked,setPicked]=useState(ids)
+  const [tactic,setTactic]=useState(continuous?.first)
+  const total=ids.length
   const [index, setIndex] = useState(0),
     [a, setA] = useState<Attempt>(),
     [selected, setSelected] = useState(''),
@@ -84,6 +105,9 @@ export default function PuzzleSession({
     [evaluation, setEvaluation] = useState<Evaluation>(),
     [evalError, setEvalError] = useState('')
   const lock = useRef(false)
+  const [timed, setTimed] = useState(() => localStorage.getItem('cb.training.timed') === '1')
+  const [minutes, setMinutes] = useState(defaultMinutes)
+  const [timestamp, setTimestamp] = useState(Date.now)
   async function act(fn: () => Promise<void>) {
     if (lock.current) return
     lock.current = true
@@ -103,8 +127,7 @@ export default function PuzzleSession({
       method: 'POST',
       body: body ? JSON.stringify(body) : undefined,
     })
-  async function open(i: number) {
-    const id = ids[i]
+  async function open(i: number, id=ids[i]) {
     if (!id) return
     const path =
       mode === 'cycle'
@@ -113,7 +136,10 @@ export default function PuzzleSession({
           ? '/coach/sessions/' + contextId + '/items/' + id + '/start'
           : '/training/items/' + id + '/start'
     const x = await post<Attempt>(path)
-    setA(x)
+    setA(timed && x.status === 'active' && !x.clock
+      ? await post<Attempt>('/training/attempts/' + x.id + '/clock', {minutes})
+      : x)
+    setTimestamp(Date.now())
     setIndex(i)
     setSelected('')
     setHintFrom('')
@@ -126,6 +152,26 @@ export default function PuzzleSession({
   useEffect(() => {
     if (ids.length) void act(() => open(0))
   }, [ids.join(','), mode, contextId])
+  async function advance(){
+    if(!a||a.status==='active')return
+    if(!continuous){
+      if(index+1>=total)onDone?.()
+      else await open(index+1)
+      return
+    }
+    const next=await continuous.next(picked,a.id)
+    if(!next){onDone?.();return}
+    await open(index+1,next.id)
+    setTactic(next)
+    setPicked(previous=>[...previous,next.id])
+  }
+  function stop(){
+    if(!continuous||!a||a.status!=='active'){onExit?.();return}
+    void act(async()=>{
+      await post<Attempt>('/training/attempts/'+a.id+'/skip')
+      onExit?.()
+    })
+  }
   function play(uci: string) {
     if (!a || a.status !== 'active' || cursor !== null) return
     void act(async () => {
@@ -169,6 +215,16 @@ export default function PuzzleSession({
     fen = positions[step]
   const active = a?.status === 'active',
     canPlay = active && cursor === null && !busy
+  useEffect(() => {
+    if (!active || !a?.id) return
+    const timer = window.setInterval(() => setTimestamp(Date.now()), 250)
+    return () => window.clearInterval(timer)
+  }, [active, a?.id])
+  const remaining = a?.clock ? Date.parse(a.clock.deadline) - timestamp : undefined
+  useEffect(() => {
+    if (!a || !active || busy || remaining === undefined || remaining > 0 || error) return
+    void act(async () => setA(await post<Attempt>('/training/attempts/' + a.id + '/clock/expire')))
+  }, [a?.id, active, remaining, busy, error])
   function jump(n: number) {
     if (busy) return
     const next = Math.max(0, Math.min(endStep, n))
@@ -225,7 +281,7 @@ export default function PuzzleSession({
     return (
       <div className="panel">
         {error ? <p role="alert">{error}</p> : <p>Preparando posição…</p>}
-        <button onClick={() => onExit?.()}>{exitLabel}</button>
+        <button onClick={stop}>{exitLabel}</button>
       </div>
     )
   const wrong = a.feedback === 'wrong',
@@ -255,36 +311,39 @@ export default function PuzzleSession({
     return n + ((ply + (a.start_turn === 'black' ? 1 : 0)) % 2 ? '…' : '.')
   }
   const score = evaluation?.fen === fen ? evaluation.candidates[0] : undefined,
-    scoreTurn = evaluation?.turn || 'white',
-    share = whiteShare(score, scoreTurn)
+    scoreTurn = evaluation?.turn
   return (
     <section className="puzzle-workspace">
       <div className="toolbar">
-        <button onClick={() => onExit?.()}>← {exitLabel}</button>
-        <strong>
-          Exercício {index + 1} / {ids.length}
-        </strong>
-        <progress max={ids.length} value={index + 1} />
+        <button disabled={!!continuous&&busy} onClick={stop}>← {exitLabel}</button>
+        <strong>Exercício {index + 1}{!continuous&&' / '+total}</strong>
+        {!continuous&&<progress max={total} value={index + 1} />}
+        {tactic&&<span>Rating do exercício: {tactic.adaptive.puzzle} · Seu rating de treino {tactic.adaptive.pool==='lichess'?'no acervo Lichess':'no acervo local'}: {tactic.adaptive.rating}{tactic.adaptive.samples<8?' (provisório)':''}</span>}
+      </div>
+      <div className="toolbar puzzle-clock">
+        {a.started_at && <span>Decorrido <time role="timer" aria-label="Tempo decorrido">{clockText(a.elapsed_ms ?? (active ? timestamp - Date.parse(a.started_at) : 0))}</time></span>}
+        {a.clock && <span>Restante <time role="timer" aria-label="Tempo restante para o lance">
+          {active ? clockText(Math.max(0, (remaining ?? 0) + 999)) : a.clock.expired ? 'Tempo esgotado' : 'Cronômetro encerrado'}
+        </time></span>}
+        <label>Minutos por lance<input type="number" min={1} max={120} value={minutes} onChange={e => {
+          const value = e.target.valueAsNumber
+          if (Number.isInteger(value) && value >= 1 && value <= 120) {
+            setMinutes(value)
+            localStorage.setItem('cb.training.move-minutes', String(value))
+          }
+        }}/></label>
+        <button aria-pressed={timed} disabled={busy} onClick={() => {
+          setTimed(!timed)
+          localStorage.setItem('cb.training.timed', timed ? '0' : '1')
+          if (!timed && active && !a.clock)
+            void act(async () => setA(await post<Attempt>('/training/attempts/' + a.id + '/clock', {minutes})))
+        }}>{timed ? 'Desativar limite nos próximos exercícios' : 'Ativar limite por lance'}</button>
       </div>
       <div className="puzzle-layout">
         <div className="puzzle-board">
           <div className="analysis-board-row">
             {!active && showBar && (
-              <div
-                className="analysis-eval"
-                aria-label={
-                  'Avaliação ' +
-                  (score ? candidateScore(score, scoreTurn) : 'indisponível')
-                }
-              >
-                <div
-                  style={{
-                    height:
-                      (a.item.turn === 'black' ? share : 100 - share) + '%',
-                  }}
-                />
-                <span>{score ? candidateScore(score, scoreTurn) : '—'}</span>
-              </div>
+              <EvaluationBar score={score} perspective={scoreTurn} flipped={a.item.turn === 'black'}/>
             )}
             <Board
               steady
@@ -379,7 +438,7 @@ export default function PuzzleSession({
                         ? 'Livro'
                         : a.item.source}
             </small>
-            {a.title && <p>{a.title}</p>}
+            {a.title && (!hideContext || !active) && <p>{a.title}</p>}
             {a.origin && (
               <p>
                 {a.origin.white} × {a.origin.black}
@@ -507,7 +566,9 @@ export default function PuzzleSession({
                 ? '✕ Não é esse lance. Tente novamente.'
                 : active
                   ? a.feedback === 'correct'
-                    ? '✓ Muito bem. Continue a sequência.'
+                    ? a.item.source === 'book' && moves.length > 1
+                      ? 'O adversário jogou ' + moves[moves.length - 1] + '. Sua vez.'
+                      : '✓ Muito bem. Continue a sequência.'
                     : a.objective
                       ? 'Jogue até alcançar o objetivo.'
                       : 'Encontre o melhor lance.'
@@ -528,7 +589,7 @@ export default function PuzzleSession({
             </p>
           )}
           {a.completion_reason && <p role="status">{a.completion_reason}</p>}
-          {a.theory && <p>{a.theory}</p>}
+          {a.theory && (!hideContext || !active) && <p>{a.theory}</p>}
           {hintText && <p>{hintText}</p>}
           {error && <p role="alert">{error}</p>}
           {active ? (
@@ -590,6 +651,11 @@ export default function PuzzleSession({
           ) : (
             <>
               {!!a.solution_san?.length && <h3>Solução</h3>}
+              {a.solution_source === 'engine' && <p>Variante do Stockfish</p>}
+              {a.solution_source === 'author' && a.solution_page && a.evidence?.material_id && (
+                <p><a href={'/api/books/' + a.evidence.material_id + '/pdf#page=' + a.solution_page}
+                      target="_blank" rel="noreferrer">Solução do livro · página {a.solution_page} do PDF</a></p>
+              )}
               {a.solution_san?.map((pv, i) => (
                 <button
                   key={i}
@@ -606,13 +672,9 @@ export default function PuzzleSession({
               <button
                 className="puzzle-next"
                 disabled={busy}
-                onClick={() =>
-                  index + 1 < ids.length
-                    ? void act(() => open(index + 1))
-                    : onDone?.()
-                }
+                onClick={() => void act(advance)}
               >
-                {index + 1 < ids.length
+                {continuous || index + 1 < total
                   ? 'Próximo exercício →'
                   : 'Concluir sessão'}
               </button>

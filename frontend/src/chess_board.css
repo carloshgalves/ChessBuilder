@@ -72,10 +72,10 @@
    after the local file has actually loaded. Missing art keeps the glyph. */
 .square .piece-glyph{position:relative}
 .square .piece-glyph .piece-svg{display:none;width:100%;height:100%;object-fit:contain;pointer-events:none}
-.board[data-piece-kind="svg"] .piece-glyph[data-art-ready="1"]{
+.board:is([data-piece-kind="svg"],[data-piece-kind="3d"]) .piece-glyph[data-art-ready="1"]{
   font-size:0;-webkit-text-stroke:0;text-shadow:none
 }
-.board[data-piece-kind="svg"] .piece-glyph[data-art-ready="1"] .piece-svg{display:block}
+.board:is([data-piece-kind="svg"],[data-piece-kind="3d"]) .piece-glyph[data-art-ready="1"] .piece-svg{display:block}
 
 /* Distinct palettes and material effects. Zero network images or fonts. */
 .board .square.light{background-color:var(--square-light);background-image:var(--light-texture,none);background-size:var(--texture-size,auto)}
@@ -189,3 +189,35 @@
   .board-pref-tabs{gap:4px}
   .board-pref-tabs button{font-size:.8rem}
 }
+
+.board[data-board-theme="wood-3d"],.board-theme-chip[data-theme="wood-3d"] {
+  --square-light:#e8cfa1;
+  --square-dark:#8a5b3a;
+  --last-move:#ffda64;
+  --board-edge:#513422;
+}
+.board[data-board-theme="slate-3d"],.board-theme-chip[data-theme="slate-3d"] {
+  --square-light:#d6e0e6;
+  --square-dark:#5a6e85;
+  --last-move:#f6ce70;
+  --board-edge:#273447;
+}
+.board[data-board-theme$="-3d"] {
+  transform:perspective(850px) rotateX(17deg) scale(.95);
+  box-shadow:0 9px 0 var(--board-edge),0 18px 24px #0007;
+  border-radius:3px;
+}
+.board[data-board-theme$="-3d"] .square {
+  background-image:linear-gradient(145deg,#fff2,transparent 52%,#0002);
+}
+.board[data-piece-kind="3d"] .piece-svg {
+  width:100%;
+  height:100%;
+  filter:none;
+}
+.board-theme-chip[data-theme$="-3d"] .board-chip-preview {
+  box-shadow:0 3px 0 var(--board-edge);
+  transform:perspective(100px) rotateX(18deg);
+}
+.puzzle-clock input {width:5em}
+.puzzle-clock [role="timer"] {font-variant-numeric:tabular-nums;font-weight:650}

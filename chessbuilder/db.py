@@ -44,7 +44,7 @@ def migrate(path=None):
     with connect(path) as conn:
         conn.execute("PRAGMA journal_mode=WAL")
         version = conn.execute("PRAGMA user_version").fetchone()[0]
-        if version > 13:
+        if version > 15:
             raise RuntimeError("Database schema is newer than this application")
         if version == 0:
             conn.executescript("BEGIN IMMEDIATE;"+SCHEMA+"PRAGMA user_version=1; COMMIT;")
@@ -78,13 +78,39 @@ def migrate(path=None):
                   category TEXT NOT NULL, target INTEGER NOT NULL, baseline INTEGER, current INTEGER,
                   deadline TEXT, tournament_id INTEGER REFERENCES tournaments(id), created_at TEXT NOT NULL);
                 PRAGMA user_version=13; COMMIT;""")
+        if version < 14:
+            conn.executescript("""BEGIN IMMEDIATE;
+                CREATE TABLE training_clocks(
+                  attempt_id INTEGER PRIMARY KEY REFERENCES training_attempts(id) ON DELETE CASCADE,
+                  minutes INTEGER NOT NULL, deadline TEXT NOT NULL, expired INTEGER NOT NULL DEFAULT 0);
+                CREATE TABLE book_batches(
+                  id INTEGER PRIMARY KEY, material_id INTEGER NOT NULL REFERENCES book_materials(id),
+                  name TEXT NOT NULL, candidate_id INTEGER REFERENCES book_candidates(id),
+                  first_page INTEGER NOT NULL, last_page INTEGER NOT NULL, next_page INTEGER NOT NULL,
+                  item_ids TEXT NOT NULL DEFAULT '[]', errors TEXT NOT NULL DEFAULT '[]',
+                  status TEXT NOT NULL DEFAULT 'pending', collection_id INTEGER REFERENCES wood_collections(id),
+                  created_at TEXT NOT NULL);
+                PRAGMA user_version=14; COMMIT;""")
+        if version < 15:
+            conn.executescript("""BEGIN IMMEDIATE;
+                ALTER TABLE training_goals ADD COLUMN account_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL;
+                CREATE TABLE account_ratings(
+                  account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+                  category TEXT NOT NULL, rating INTEGER NOT NULL, observed_at INTEGER NOT NULL,
+                  PRIMARY KEY(account_id,category));
+                PRAGMA user_version=15; COMMIT;""")
+        conn.execute("CREATE TABLE IF NOT EXISTS coach_preferences(id INTEGER PRIMARY KEY CHECK(id=1),payload TEXT NOT NULL)")
         conn.execute("CREATE TABLE IF NOT EXISTS training_quarantine(item_id INTEGER PRIMARY KEY REFERENCES training_items(id),reason TEXT NOT NULL)")
         conn.execute("CREATE TABLE IF NOT EXISTS training_mistakes(id INTEGER PRIMARY KEY,attempt_id INTEGER NOT NULL REFERENCES training_attempts(id),ply INTEGER NOT NULL,uci TEXT NOT NULL,san TEXT NOT NULL)")
+        conn.execute("""CREATE TABLE IF NOT EXISTS training_book_solutions(
+            attempt_id INTEGER PRIMARY KEY REFERENCES training_attempts(id) ON DELETE CASCADE,
+            payload TEXT NOT NULL)""")
         conn.execute("CREATE TABLE IF NOT EXISTS dashboard_revision(id INTEGER PRIMARY KEY CHECK(id=1),revision INTEGER NOT NULL)")
         conn.execute("INSERT OR IGNORE INTO dashboard_revision VALUES(1,0)")
-        for table in ("games","moves","game_accounts","accounts","move_analysis","jobs"):
+        for table in ("games","moves","game_accounts","accounts","move_analysis","jobs","account_ratings","training_goals"):
             for operation in ("INSERT","UPDATE","DELETE"):
-                conn.execute(f"CREATE TRIGGER IF NOT EXISTS dashboard_rev_{table}_{operation.lower()} AFTER {operation} ON {table} BEGIN UPDATE dashboard_revision SET revision=revision+1 WHERE id=1; END")
+                changed = " WHEN OLD.rating IS NOT NEW.rating" if table == "account_ratings" and operation == "UPDATE" else ""
+                conn.execute(f"CREATE TRIGGER IF NOT EXISTS dashboard_rev_{table}_{operation.lower()} AFTER {operation} ON {table}{changed} BEGIN UPDATE dashboard_revision SET revision=revision+1 WHERE id=1; END")
         conn.execute("CREATE INDEX IF NOT EXISTS moves_fen_lookup ON moves(fen_after,game_id,ply)")
         conn.execute("CREATE INDEX IF NOT EXISTS games_initial_fen_lookup ON games(initial_fen,id)")
 

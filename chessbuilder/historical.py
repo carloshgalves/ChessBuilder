@@ -127,16 +127,27 @@ def fetch_edition(edition,stop=None):
         except UnicodeDecodeError:pgn=raw.decode("latin-1")
         return ingest(Corpus(edition=edition,provenance=url,pgn=pgn),stop)
     except (httpx.HTTPError,ValueError) as exc:raise HTTPException(502,"Não foi possível importar a edição: "+str(exc)) from exc
+def registered_competitions():
+    from chessbuilder.events import CATALOG
+    return {key: event for key, event in CATALOG.items() if event["kind"] != "world"}
+
 def collection_kind(edition,provenance):
     if edition.startswith("Champion:") and provenance=="https://www.pgnmentor.com/players/"+edition[9:]+".zip":return "champions"
     if edition in EDITION_IDS and provenance=="https://www.pgnmentor.com/events/"+edition+".pgn":return "championships"
+    event=registered_competitions().get(edition)
+    if event and provenance==event["url"]:return "competition"
     return "other"
 
 @router.get("/catalog")
 def catalog():
     with connect() as c:
         rows=[dict(r) for r in c.execute("""SELECT c.*,COUNT(e.game_id) AS imported FROM historical_corpora c LEFT JOIN historical_entries e ON e.corpus_id=c.id GROUP BY c.id ORDER BY c.edition""")]
-    for r in rows:r["kind"]=collection_kind(r["edition"],r["provenance"]);r["missing"]=max(0,r["expected_games"]-r["imported"]) if r["expected_games"] is not None else None
+    competitions=registered_competitions()
+    for r in rows:
+        r["kind"]=collection_kind(r["edition"],r["provenance"])
+        if r["kind"]=="competition":
+            r["label"]=competitions[r["edition"]]["label"]
+        r["missing"]=max(0,r["expected_games"]-r["imported"]) if r["expected_games"] is not None else None
     return {"source":"https://www.pgnmentor.com/files.html","editions":[{"edition":e,"label":EDITION_LABELS.get(e,e),"imported":any(r["edition"]==e and r["kind"]=="championships" and r["imported"]>0 for r in rows)} for e in EDITION_IDS],"corpora":rows}
 def collection_scope(kind):
     clauses=[];args=[]
@@ -144,11 +155,19 @@ def collection_scope(kind):
     championship="(c.edition IN ("+",".join("?" for _ in EDITION_IDS)+") AND c.provenance='https://www.pgnmentor.com/events/' || c.edition || '.pgn')"
     if kind=="champions":clauses.append(champion)
     elif kind=="championships":clauses.append(championship);args.extend(EDITION_IDS)
-    elif kind=="other":clauses.append("NOT "+champion+" AND NOT "+championship);args.extend(EDITION_IDS)
+    elif kind in ("other","competition"):
+        competitions=registered_competitions()
+        competition="(c.edition,c.provenance) IN (VALUES "+",".join("(?,?)" for _ in competitions)+")"
+        if kind=="other":
+            clauses.extend(["NOT "+champion,"NOT "+championship,"NOT ("+competition+")"])
+            args.extend(EDITION_IDS)
+        else:
+            clauses.append(competition)
+        args.extend(value for key,event in competitions.items() for value in (key,event["url"]))
     return clauses,args
 
 @router.get("/games")
-def games(corpus_id:int|None=None,player:str="",opening:str="",start:str="",end:str="",result:str="",kind:Literal["all","champions","championships","other"]="all",category:str="",limit:int=Query(100,ge=1,le=500),offset:int=Query(0,ge=0)):
+def games(corpus_id:int|None=None,player:str="",opening:str="",start:str="",end:str="",result:str="",kind:Literal["all","champions","championships","competition","other"]="all",category:str="",limit:int=Query(100,ge=1,le=500),offset:int=Query(0,ge=0)):
     clauses=["(? IS NULL OR e.corpus_id=?)","(g.white LIKE ? OR g.black LIKE ?)"]
     args=[corpus_id,corpus_id,"%"+player+"%","%"+player+"%"]
     scope,values=collection_scope(kind)
@@ -191,7 +210,7 @@ def curate(body:Curate):
         insert_item(c,"historical",body.game_id,body.ply,job["id"] if job else None,b,"historical_"+body.mode,body.themes or ["historical"],solutions,evidence,body.difficulty,item_key)
         return {"item_id":c.execute("SELECT id FROM training_items WHERE item_key=?",(item_key,)).fetchone()[0],"fen":b.fen()}
 @router.get("/positions")
-def positions(theme:str|None=None,player:str="",difficulty:int|None=None,corpus_id:int|None=None,kind:Literal["all","champions","championships","other"]="all"):
+def positions(theme:str|None=None,player:str="",difficulty:int|None=None,corpus_id:int|None=None,kind:Literal["all","champions","championships","competition","other"]="all"):
     scope,args=collection_scope(kind)
     clauses=["e.game_id=g.id","(? IS NULL OR e.corpus_id=?)",*scope]
     restriction=""

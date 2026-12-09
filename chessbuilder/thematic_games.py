@@ -11,15 +11,21 @@ import chess.pgn
 from fastapi import HTTPException
 
 from chessbuilder.db import connect
+from chessbuilder.endgame_motifs import ENDGAME_LABELS,ENDGAME_MOVES,endgame_move,endgame_position
 from chessbuilder.importer import context_key
 from chessbuilder.model_motifs import TACTICS, advance_with_motifs
+from chessbuilder.positional_themes import ANALYSIS_THEMES,BOARD_THEMES,MOVE_THEMES,analysed_position,featured,played_position
+from chessbuilder.study_themes import GROUPS, LABELS, TACTICAL_GROUPS, engine_motifs, extra_structures, recorded_motifs
 
-STRATEGY = {"hanging_pawns", "isolated_queen_pawn", "bishop_pair", "passed_pawn"}
+STRATEGY = GROUPS["strategy"].keys()
+MOTIFS = {key for group in TACTICAL_GROUPS for key in GROUPS[group]} | {"zugzwang"}
 TOPICS = {
-    "middlegame": STRATEGY | TACTICS.keys(),
-    "endgame": {"pawns", "minor", "rooks", "queens", "bishop_knight_vs_knights", "passed_pawn"} | TACTICS.keys(),
+    "opening": STRATEGY | MOTIFS,
+    "middlegame": STRATEGY | MOTIFS,
+    "endgame": STRATEGY | MOTIFS | GROUPS["material"].keys() | ENDGAME_LABELS.keys() | {"rooks", "queens"},
 }
-BATCH_SIZE = 48
+BATCH_SIZE = 8
+INDEX_VERSION = 3
 LOGGER = logging.getLogger(__name__)
 
 
@@ -124,9 +130,18 @@ def theme_colors(board, phase):
                 found["bishop_knight_vs_knights"] = board.turn
         elif board.pawns:
             found["pawns"] = board.turn
+        if not (board.knights | board.bishops):
+            if board.queens and board.rooks: found["queen_rook"] = board.turn
+            elif board.queens: found["pure_queens"] = board.turn
+            elif board.rooks: found["pure_rooks"] = board.turn
+        if not (board.rooks | board.queens):
+            if board.bishops and not board.knights: found["bishops"] = board.turn
+            if board.knights and not board.bishops: found["knights"] = board.turn
     for owner in (not board.turn, board.turn):
         if phase == "middlegame":
             found.update(dict.fromkeys(strategic_structures(board, owner), owner))
+        if phase != "opening":
+            found.update(dict.fromkeys(extra_structures(board, owner), owner))
         if passed_pawns(board, owner):
             found["passed_pawn"] = owner
     return found
@@ -152,8 +167,9 @@ def strategic_structures(board, side):
 
 
 def initialize(c):
-    if c.execute("SELECT 1 FROM sqlite_master WHERE name='study_pending'").fetchone():
-        return
+    if c.execute("SELECT 1 FROM sqlite_master WHERE name='study_version'").fetchone():
+        if c.execute("SELECT version FROM study_version").fetchone()[0] == INDEX_VERSION:
+            return
     c.execute("BEGIN IMMEDIATE")
     if not c.execute("SELECT 1 FROM sqlite_master WHERE name='study_pending'").fetchone():
         c.execute("""CREATE TABLE study_pending(
@@ -185,16 +201,51 @@ def initialize(c):
                 INSERT OR IGNORE INTO study_pending SELECT id FROM games WHERE id={key}; END""")
         c.execute("""CREATE TRIGGER study_provenance AFTER UPDATE OF edition,provenance ON historical_corpora BEGIN
             INSERT OR IGNORE INTO study_pending SELECT game_id FROM historical_entries WHERE corpus_id=NEW.id; END""")
+    c.execute("CREATE TABLE IF NOT EXISTS study_version(version INTEGER NOT NULL)")
+    version=c.execute("SELECT version FROM study_version").fetchone()
+    if version is None or version[0]!=INDEX_VERSION:
+        columns={row["name"] for row in c.execute("PRAGMA table_info(study_hits)")}
+        if "engine_move" not in columns:
+            c.execute("ALTER TABLE study_hits ADD COLUMN engine_move TEXT")
+        c.execute("""CREATE TABLE IF NOT EXISTS study_openings(
+                     game_id INTEGER NOT NULL REFERENCES games(id) ON DELETE CASCADE,
+                     family TEXT NOT NULL, PRIMARY KEY(family,game_id))""")
+        c.execute("CREATE INDEX IF NOT EXISTS study_openings_game ON study_openings(game_id)")
+        c.execute("CREATE INDEX IF NOT EXISTS study_topic_phase ON study_hits(topic,phase,game_id,color)")
+        c.execute("""CREATE TABLE IF NOT EXISTS study_refresh(
+            game_id INTEGER PRIMARY KEY REFERENCES games(id) ON DELETE CASCADE)""")
+        if version is not None and version[0]<INDEX_VERSION:
+            # Retain the old motifs until each game is reindexed atomically.
+            c.execute("INSERT OR IGNORE INTO study_refresh SELECT id FROM games")
+        c.execute("DELETE FROM study_version")
+        c.execute("INSERT INTO study_version VALUES(?)",(INDEX_VERSION,))
+        c.execute("""CREATE TRIGGER IF NOT EXISTS study_engine_done AFTER UPDATE OF status ON jobs
+                     WHEN NEW.status='done' BEGIN
+                     INSERT OR IGNORE INTO study_pending SELECT id FROM games WHERE id=NEW.game_id; END""")
     c.commit()
 
 
 def color_name(side):
     return "white" if side else "black"
 
+@lru_cache(maxsize=1)
+def opening_signatures():
+    from chessbuilder.opening_catalog import FAMILIES, game_for
+    signatures={}
+    for key,(_,_,lines) in FAMILIES.items():
+        paths=[[move.uci() for move in game_for(title,san).mainline_moves()] for title,san in lines]
+        common=[]
+        for plies in zip(*paths):
+            if len(set(plies))>1:break
+            common.append(plies[0])
+        signatures[key]=[common] if len(common)>=2 else [path[:2] for path in paths]
+    return signatures
+
 
 def index_game(c, gid):
     c.execute("DELETE FROM study_hits WHERE game_id=?", (gid,))
     c.execute("DELETE FROM study_players WHERE game_id=?", (gid,))
+    c.execute("DELETE FROM study_openings WHERE game_id=?", (gid,))
     game = c.execute("SELECT white,black,initial_fen,pgn FROM games WHERE id=?", (gid,)).fetchone()
     corpora = c.execute("""SELECT edition,provenance FROM historical_entries he
         JOIN historical_corpora hc ON hc.id=he.corpus_id WHERE game_id=?""", (gid,))
@@ -213,7 +264,18 @@ def index_game(c, gid):
         return
 
     hits = {}
-    for row in c.execute("SELECT ply,uci FROM moves WHERE game_id=? ORDER BY ply", (gid,)):
+    analyses={}
+    if c.execute("SELECT 1 FROM jobs WHERE game_id=? AND status IN ('done','paused') LIMIT 1",(gid,)).fetchone():
+        from chessbuilder.review import get_analyses, select_job
+        analyses=get_analyses(c,select_job(c,gid))
+    rows=c.execute("SELECT ply,uci FROM moves WHERE game_id=? ORDER BY ply",(gid,)).fetchall()
+    if board.fen()==chess.STARTING_FEN:
+        moves=[row["uci"] for row in rows]
+        c.executemany("INSERT INTO study_openings VALUES(?,?)",(
+            (gid,family) for family,paths in opening_signatures().items()
+            if any(moves[:len(path)]==path for path in paths)))
+    castled={}
+    for row in rows:
         try:
             move = chess.Move.from_uci(row["uci"])
         except ValueError:
@@ -221,39 +283,62 @@ def index_game(c, gid):
         if not move or not board.is_legal(move):
             break
         phase = position_phase(board)
-        if phase == "opening" or board.is_insufficient_material() or board.halfmove_clock >= 150:
+        if board.is_insufficient_material() or board.halfmove_clock >= 150:
             board.push(move)
             continue
         side = color_name(board.turn)
         ply = row["ply"] - 1
+        existing={t for ph,t,col in hits if ph==phase and col==side}
+        positioned=featured(board,board.turn,BOARD_THEMES-existing)
+        if phase=="endgame":
+            positioned.update(endgame_position(board,board.turn,ENDGAME_LABELS.keys()-ENDGAME_MOVES-existing))
+        for topic,squares in positioned.items():
+            hits[(phase,topic,side)]=[side,ply,ply,[chess.square_name(sq) for sq in squares],None]
         for topic, owner in theme_colors(board, phase).items():
             key = (phase, topic, side)
             hit = hits.get(key)
             owner_name = color_name(owner)
             if hit is None:
                 squares = passed_pawns(board, owner) if topic == "passed_pawn" else []
-                hits[key] = [owner_name, ply, ply, squares]
+                hits[key] = [owner_name, ply, ply, squares, None]
             elif hit[0] == owner_name and hit[2] == ply - 2:
                 hit[2] = ply
-        wanted = {topic for topic in TACTICS if (phase, topic, side) not in hits}
-        for topic, squares in advance_with_motifs(board, move, wanted).items():
-            hits[(phase, topic, side)] = [side, ply, ply, [chess.square_name(sq) for sq in squares]]
-    c.executemany("INSERT INTO study_hits VALUES (?,?,?,?,?,?,?,?)", (
-        (gid, phase, topic, side, owner, start, end, json.dumps(squares))
-        for (phase, topic, side), (owner, start, end, squares) in hits.items()
+        wanted = MOTIFS-existing
+        before=board.copy(stack=False)
+        payload=analyses.get(row["ply"])
+        if payload:
+            for topic,(squares,engine_move) in analysed_position(before,payload,ANALYSIS_THEMES-existing).items():
+                hits[(phase,topic,side)]=[side,ply,ply,[chess.square_name(sq) for sq in squares],engine_move]
+            for topic,squares in engine_motifs(before,payload,analyses.get(ply),wanted).items():
+                hits[(phase,topic,side)]=[side,ply,ply,[chess.square_name(sq) for sq in squares],payload["best"]["pv"][0]]
+        if before.is_castling(move):castled[before.turn]=before.is_kingside_castling(move)
+        recorded=advance_with_motifs(board,move,wanted & TACTICS.keys())
+        recorded.update(recorded_motifs(before,move,board,wanted))
+        recorded.update(played_position(before,move,board,MOVE_THEMES-existing,castled))
+        if phase=="endgame":recorded.update(endgame_move(board,ENDGAME_MOVES-existing))
+        for topic, squares in recorded.items():
+            hits.setdefault((phase, topic, side),[side, ply, ply, [chess.square_name(sq) for sq in squares],None])
+    c.executemany("INSERT INTO study_hits VALUES (?,?,?,?,?,?,?,?,?)", (
+        (gid, phase, topic, side, owner, start, end, json.dumps(squares),engine_move)
+        for (phase, topic, side), (owner, start, end, squares,engine_move) in hits.items()
     ))
 
 
 def index_batch(batch_size=BATCH_SIZE):
     with connect() as c:
         initialize(c)
-        if not c.execute("SELECT 1 FROM study_pending LIMIT 1").fetchone():
+        if not c.execute("SELECT 1 FROM study_pending UNION ALL SELECT 1 FROM study_refresh LIMIT 1").fetchone():
             return 0
         c.execute("BEGIN IMMEDIATE")
         ids = [r[0] for r in c.execute("SELECT game_id FROM study_pending ORDER BY game_id DESC LIMIT ?", (batch_size,))]
+        if len(ids)<batch_size:
+            ids.extend(r[0] for r in c.execute("""SELECT game_id FROM study_refresh r
+                WHERE NOT EXISTS(SELECT 1 FROM study_pending p WHERE p.game_id=r.game_id)
+                ORDER BY game_id DESC LIMIT ?""",(batch_size-len(ids),)))
         for gid in ids:
             index_game(c, gid)
             c.execute("DELETE FROM study_pending WHERE game_id=?", (gid,))
+            c.execute("DELETE FROM study_refresh WHERE game_id=?", (gid,))
         return len(ids)
 
 
@@ -295,17 +380,36 @@ def line_key(path):
     return board, len(moves)
 
 
-def find_games(phase, topic, *, scope="masters", color="", player="", path="", limit=20, offset=0, exercise=False):
+PERSONAL = "g.source!='historical' AND (g.player_color IS NOT NULL OR EXISTS(SELECT 1 FROM game_accounts ga WHERE ga.game_id=g.id))"
+SCOPES = ("masters","all","personal","master_vs_master","champions","elite")
+
+def library_filter(scope):
+    if scope=="masters":return "EXISTS(SELECT 1 FROM study_players WHERE game_id=g.id AND master=1)"
+    if scope=="personal":return PERSONAL
+    if scope in ("master_vs_master","elite"):
+        gms="(SELECT COUNT(*) FROM study_players WHERE game_id=g.id AND master=1)=2"
+        return gms+(" AND g.white_rating>=2700 AND g.black_rating>=2700" if scope=="elite" else "")
+    if scope=="champions":return """EXISTS(SELECT 1 FROM historical_entries he JOIN historical_corpora hc
+                                           ON hc.id=he.corpus_id WHERE he.game_id=g.id AND hc.edition LIKE 'Champion:%'
+                                           AND hc.provenance='https://www.pgnmentor.com/players/' || substr(hc.edition,10) || '.zip')"""
+    return "1"
+
+def opening_filter(opening):
+    if opening in opening_signatures():
+        return "EXISTS(SELECT 1 FROM study_openings o WHERE o.game_id=g.id AND o.family=?)", (opening,)
+    return "(instr(lower(COALESCE(g.opening,'')),lower(?))>0 OR upper(g.eco)=upper(?))", (opening,opening)
+
+def find_games(phase, topic, *, scope="masters", color="", player="", path="", opening="", limit=20, offset=0, exercise=False):
     from chessbuilder.model_plans import historical_example
 
-    if scope not in ("masters", "all") or color not in ("", "white", "black"):
+    if scope not in SCOPES or color not in ("", "white", "black"):
         raise HTTPException(422, "Acervo ou cor inválidos")
     args = []
     if phase == "opening" and topic == "line":
         board, ply = line_key(path)
         fen = " ".join(board.fen().split()[:4])
         reference = """SELECT m.game_id, p.color, p.name, p.master, p.color AS theme_color,
-                        m.ply, m.ply AS end_ply, '[]' AS squares
+                        m.ply, m.ply AS end_ply, '[]' AS squares, NULL AS engine_move, 'line' AS topic
             FROM moves m JOIN positions pos ON pos.id=m.position_id
             JOIN study_players p ON p.game_id=m.game_id
             WHERE m.fen_after>=? AND m.fen_after<? AND m.ply=?
@@ -315,15 +419,16 @@ def find_games(phase, topic, *, scope="masters", color="", player="", path="", l
         last = board.pop().uci()
         args.extend((fen + " ", fen + "!", ply, context_key(board), last))
         preferred = color_name(not board.turn)
-    elif topic in TOPICS.get(phase, ()) or (exercise and phase == "endgame" and topic == "any"):
+    elif topic in TOPICS.get(phase, ()) or (phase in (*TOPICS,"any") and topic in LABELS) or (exercise and phase == "endgame" and topic == "any"):
         anchor = "CASE WHEN h.ply=0 THEN 2 ELSE h.ply END" if exercise else "h.ply"
-        reference = f"""SELECT h.game_id,h.color,p.name,p.master,h.theme_color,{anchor} AS ply,h.end_ply,h.squares
-            FROM study_hits h JOIN study_players p ON p.game_id=h.game_id AND p.color=h.color
-            WHERE h.phase=?"""
-        args.append(phase)
+        reference = f"""SELECT h.game_id,h.color,p.name,p.master,h.theme_color,{anchor} AS ply,h.end_ply,h.squares,h.engine_move,h.topic
+            FROM study_hits h JOIN study_players p ON p.game_id=h.game_id AND p.color=h.color WHERE 1"""
+        if phase!="any":
+            reference += " AND h.phase=?"
+            args.append(phase)
         if topic == "any":
             reference += " AND h.topic IN ('pawns','minor','rooks','queens')"
-        else:
+        elif topic!="mix":
             reference += " AND h.topic=?"
             args.append(topic)
         if exercise:
@@ -334,9 +439,17 @@ def find_games(phase, topic, *, scope="masters", color="", player="", path="", l
         raise HTTPException(422, "Tema ou fase inválidos")
 
     prefix = """WITH hits AS (""" + reference + """), choices AS (
-        SELECT * FROM hits WHERE NOT EXISTS(SELECT 1 FROM study_pending WHERE game_id=hits.game_id)"""
+        SELECT hits.* FROM hits JOIN games g ON g.id=hits.game_id WHERE NOT EXISTS(SELECT 1 FROM study_pending WHERE game_id=hits.game_id)"""
     if scope == "masters":
         prefix += " AND master=1"
+    elif scope!="all":
+        prefix += " AND ("+library_filter(scope)+")"
+        if scope in ("master_vs_master","elite"):
+            prefix += " AND master=1"
+    if opening:
+        clause, params = opening_filter(opening)
+        prefix += " AND "+clause
+        args.extend(params)
     if color:
         prefix += " AND color=?"
         args.append(color)
@@ -346,15 +459,18 @@ def find_games(phase, topic, *, scope="masters", color="", player="", path="", l
         if not c.execute("SELECT 1 FROM sqlite_master WHERE name='study_pending'").fetchone():
             return {"games": [], "players": [], "total": 0, "indexing": True, "pending": None}
         pending = c.execute("SELECT COUNT(*) FROM study_pending").fetchone()[0]
+        if c.execute("SELECT 1 FROM sqlite_master WHERE name='study_refresh'").fetchone():
+            pending += c.execute("SELECT COUNT(*) FROM study_refresh r WHERE NOT EXISTS(SELECT 1 FROM study_pending p WHERE p.game_id=r.game_id)").fetchone()[0]
         players = [r[0] for r in c.execute(prefix + "SELECT DISTINCT name FROM choices ORDER BY name COLLATE NOCASE", args)]
         where = " WHERE name=?" if player else ""
         if player:
             args.append(player)
         total = c.execute(prefix + "SELECT COUNT(DISTINCT game_id) FROM choices" + where, args).fetchone()[0]
-        sql = prefix + """, ranked AS (
-            SELECT *, ROW_NUMBER() OVER(PARTITION BY game_id ORDER BY ply,color<>?) AS n FROM choices""" + where + """)
+        mix = "(ply*47+game_id*29)%121," if topic=="mix" else ""
+        sql = prefix + f""", ranked AS (
+            SELECT *, ROW_NUMBER() OVER(PARTITION BY game_id ORDER BY {mix}ply,color<>?) AS n FROM choices""" + where + """)
             SELECT g.id,g.white,g.black,g.result,g.played_at,g.opening,g.eco,g.pgn,r.ply,r.end_ply,r.squares,
-                   r.name AS model_player,r.color AS model_color,r.theme_color,r.master,
+                   r.name AS model_player,r.color AS model_color,r.theme_color,r.master,r.engine_move,r.topic,
                    COALESCE(prev.fen_after,g.initial_fen) AS fen,nxt.uci AS next_uci,nxt.san AS next_san
             FROM ranked r JOIN games g ON g.id=r.game_id
             LEFT JOIN moves prev ON prev.game_id=r.game_id AND prev.ply=r.ply
@@ -372,6 +488,10 @@ def find_games(phase, topic, *, scope="masters", color="", player="", path="", l
                 game[side] = identities()[1].get(name_key(raw), raw)
             game["squares"] = json.loads(game["squares"])
             game["playable"] = not chess.Board(game["fen"]).is_game_over(claim_draw=True)
-            game["example"] = historical_example(c, game, topic)
+            if game["engine_move"]:
+                board=chess.Board(game["fen"])
+                move=chess.Move.from_uci(game["engine_move"])
+                if move in board.legal_moves:game["engine_san"]=board.san(move)
+            game["example"] = historical_example(c, game, game["topic"])
             del game["end_ply"]
     return {"games": games, "players": players, "total": total, "indexing": bool(pending), "pending": pending}

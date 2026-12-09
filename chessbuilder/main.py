@@ -12,6 +12,9 @@ async def lifespan(app):
     from chessbuilder.engine import Worker
     from chessbuilder.history_setup import HistoricalSetup
     from chessbuilder.thematic_games import StudyIndexer
+    from chessbuilder.book_batches import BookBatchWorker
+    book_batches=BookBatchWorker()
+    book_batches.start()
     study=StudyIndexer()
     study.start()
     worker=Worker()
@@ -26,6 +29,7 @@ async def lifespan(app):
         historical.stop()
         worker.stop()
         study.stop()
+        book_batches.stop()
 
 app = FastAPI(title="Chess Builder", lifespan=lifespan)
 
@@ -57,6 +61,9 @@ app.include_router(training_router)
 from chessbuilder.coach import router as coach_router
 app.include_router(coach_router)
 
+from chessbuilder.coach_curriculum import router as coach_curriculum_router
+app.include_router(coach_curriculum_router)
+
 from chessbuilder.endgames import router as endgame_router
 app.include_router(endgame_router)
 
@@ -71,6 +78,9 @@ app.include_router(historical_router)
 
 from chessbuilder.books import router as book_router
 app.include_router(book_router)
+
+from chessbuilder.book_batches import router as book_batch_router
+app.include_router(book_batch_router)
 
 from chessbuilder.bots import router as bot_router
 app.include_router(bot_router)

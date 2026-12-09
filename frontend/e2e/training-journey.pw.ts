@@ -100,7 +100,7 @@ test('revisão de partida retorna à origem sem redirecionamento externo',async(
 
 test('áreas de treino cabem no celular e apresentam controles acessíveis',async({page},testInfo)=>{
  await page.setViewportSize({width:390,height:844})
- for(const [key,heading] of [['training','Treinamento tático'],['coach','Treinador diário'],['endgames','Treinamento de finais'],['repertoire','Repertório de aberturas'],['woodpecker','Repetição e revisão espaçada']]){
+ for(const [key,heading] of [['training','Táticas'],['coach','Treinador diário'],['endgames','Treinamento de finais'],['repertoire','Repertório de aberturas'],['woodpecker','Repetição e revisão espaçada']]){
   await page.goto('/?page='+key)
   await expect(page.getByRole('heading',{name:heading,exact:true})).toBeVisible()
   if(key==='repertoire')await expect(page.getByRole('heading',{name:'Variantes principais'})).toBeVisible()
@@ -117,4 +117,30 @@ test('treino de abertura retorna ao catálogo selecionado',async({page})=>{
  await page.locator('.puzzle-workspace').getByRole('button',{name:'← Voltar'}).click()
  await expect(page.getByRole('heading',{name:'Catálogo de aberturas'})).toBeVisible()
  await expect(page.getByLabel('Abertura / defesa')).toHaveValue('caro-kann')
+})
+
+
+test('Objetivos atualiza rating, barra de progresso e conquista na aba aberta',async({page})=>{
+ let rating=1804
+ let revision=0
+ await page.clock.install()
+ await page.route('**/api/dashboard/revision',route=>route.fulfill({json:{revision}}))
+ await page.route('**/api/goals',route=>route.fulfill({json:[{
+  id:1,name:'Rápido 1820',system:'chess.com',category:'rapid',target:1820,baseline:1804,
+  current:rating,manual_current:1804,deadline:null,tournament_id:null,account_id:1,linked_account_id:1,
+  account_username:'alice',rating_source:'platform',progress:Math.min(1,(rating-1804)/16),achieved:rating>=1820,
+ }]}))
+ await page.goto('/?page=goals')
+ const card=page.getByRole('article').filter({hasText:'Rápido 1820'})
+ const progress=card.getByRole('progressbar')
+ await expect(card).toContainText('1804 / 1820')
+ await expect(progress).toHaveJSProperty('value',0)
+ rating=1814;revision++
+ await page.clock.fastForward(15_000)
+ await expect(card).toContainText('1814 / 1820')
+ await expect(progress).toHaveJSProperty('value',0.625)
+ rating=1822;revision++
+ await page.clock.fastForward(15_000)
+ await expect(card).toContainText('Conquistada')
+ await expect(progress).toHaveJSProperty('value',1)
 })

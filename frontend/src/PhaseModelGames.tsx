@@ -8,9 +8,22 @@ const topics=[['any','Todos'],['pawns','Peões'],['minor','Peças menores'],['ro
 const pageSize=20
 
 export default function PhaseModelGames(){
- const [offset,setOffset]=useState(0),[data,setData]=useState<Result>(),[error,setError]=useState('')
- const [busy,setBusy]=useState(false),[exercise,setExercise]=useState(0),[goal,setGoal]=useState('draw')
- const [remote,setRemote]=useState(false),[topic,setTopic]=useState('any')
+ const [initial]=useState(()=>new URLSearchParams(location.search))
+ const [offset,setOffset]=useState(()=>{const n=Number(initial.get('offset'));return Number.isSafeInteger(n)&&n>0?n:0})
+ const [data,setData]=useState<Result>(),[error,setError]=useState('')
+ const [busy,setBusy]=useState(false),[exercise,setExercise]=useState(0),[goal,setGoal]=useState(initial.get('goal')==='win'?'win':'draw')
+ const [remote,setRemote]=useState(initial.get('remote')==='1')
+ const [topic,setTopic]=useState(()=>{
+  const key=initial.get('topic')
+  return topics.find(([value])=>value===key)?.[0]??'any'
+ })
+ const params=new URLSearchParams({page:'endgames',view:'practice'})
+ if(topic!=='any')params.set('topic',topic)
+ if(offset)params.set('offset',String(offset))
+ if(goal==='win')params.set('goal',goal)
+ if(remote)params.set('remote','1')
+ const origin='?'+params
+ useEffect(()=>{history.replaceState(history.state,'',origin)},[origin])
  useEffect(()=>{
   const abort=new AbortController()
   const query=new URLSearchParams({phase:'endgame',topic,offset:String(offset),limit:String(pageSize),exercise:'true'})
@@ -38,7 +51,7 @@ export default function PhaseModelGames(){
   }catch(e){setError(String(e))}
   finally{setBusy(false)}
  }
- if(exercise)return <PuzzleSession ids={[exercise]} onExit={()=>setExercise(0)} onDone={()=>setExercise(0)}/>
+ if(exercise)return <PuzzleSession ids={[exercise]} exitLabel="Treinar finais de partidas" onExit={()=>setExercise(0)} onDone={()=>setExercise(0)}/>
  return <div className="panel">
   <h2>Exercícios com posições de campeões e GMs</h2>
   <div className="toolbar">
@@ -51,7 +64,7 @@ export default function PhaseModelGames(){
   {data?.indexing&&<p role="status">Indexando o acervo local…</p>}
   {data&&!data.indexing&&!data.games.length&&<p>Nenhuma posição encontrada.</p>}
   {data?.games.map(g=><p key={g.id}>
-   <a href={'?'+new URLSearchParams({game:String(g.id),ply:String(g.ply),return_to:'?page=endgames'})}>{g.white} × {g.black}</a> · {g.result}{g.year&&' · '+g.year}{' '}
+   <a href={'?'+new URLSearchParams({game:String(g.id),ply:String(g.ply),return_to:origin})}>{g.white} × {g.black}</a> · {g.result}{g.year&&' · '+g.year}{' '}
    <button disabled={busy} onClick={()=>void practice(g)}>Praticar posição</button>
   </p>)}
   {data&&(offset>0||data.total>pageSize)&&<div className="toolbar">
