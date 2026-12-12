@@ -14,7 +14,19 @@ test('bounded analysis preview and global controls',async({page,request})=>{
  await expect(page.getByText(/2 encontradas · 2 elegíveis/)).toBeVisible()
  await page.getByRole('button',{name:'Analisar 1 partidas',exact:true}).click()
  await expect(page.getByRole('status').filter({hasText:'1 novas partidas enfileiradas'})).toBeVisible()
- await page.getByLabel('Exibir jobs').selectOption('done')
+ await page.getByLabel('Exibir análises').selectOption('done')
  await expect(page.getByRole('button',{name:'Anterior',exact:true})).toBeDisabled()
  await expect(page.getByRole('button',{name:'Próxima',exact:true})).toBeVisible()
+})
+
+test('o progresso de uma análise omite os detalhes internos de uma interrupção',async({page})=>{
+ await page.route('**/api/analysis/jobs?**',route=>route.fulfill({json:{
+  engine_available:true,engine_path:'/tmp/PRIVATE',temperatures_c:[89],
+  worker:{state:'error',error:'PRIVATE',job_id:51},counts:{failed:1},offset:0,total:1,limit:50,
+  jobs:[{id:51,white:'Alice',black:'Bob',status:'failed',total_plies:24,saved_plies:8,error:'PRIVATE'}],
+ }}))
+ await page.goto('/?page=analysis')
+ await expect(page.getByRole('button',{name:'Retomar',exact:true})).toBeVisible()
+ await expect(page.locator('main')).toContainText('8/24 avaliações salvas')
+ await expect(page.locator('body')).not.toContainText(/PRIVATE|°C|[Jj]ob|Threads|Hash|Stockfish/)
 })

@@ -26,8 +26,11 @@ class Batch(BaseModel):
     name: str = Field(min_length=1, max_length=120)
 
 
-def batch_data(row):
-    return {**dict(row), "item_ids": json.loads(row["item_ids"]), "errors": json.loads(row["errors"])}
+def batch_data(row, *, internal=False):
+    errors = json.loads(row["errors"])
+    if not internal:
+        errors = [{"page": issue["page"], "message": "Confirme o lado a jogar e revise o diagrama."} for issue in errors]
+    return {**dict(row), "item_ids": json.loads(row["item_ids"]), "errors": errors}
 
 
 @router.post("/{mid}/batches")
@@ -128,7 +131,7 @@ def run_next_batch(stop):
         row = c.execute("SELECT * FROM book_batches WHERE status='pending' ORDER BY id LIMIT 1").fetchone()
     if not row:
         return False
-    job = batch_data(row)
+    job = batch_data(row, internal=True)
     result = prepare_page(job, stop)
     if result is None:
         return False

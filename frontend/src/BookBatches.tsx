@@ -80,7 +80,7 @@ export default function BookBatches({mid, title, page, pages, candidate}: {
      <a href={'/api'+path+'/'+job.id+'/download?format=fen'}>Baixar FEN</a>
     </>}
     {job.errors.length>0&&<details><summary>{job.errors.length} pendências</summary><ul>{job.errors.map((issue,i)=>
-     <li key={i}>{issue.page>0?'Página '+issue.page+' · ':''}{issue.id?'Diagrama '+issue.id+' · ':''}{issue.message}</li>)}</ul></details>}
+     <li key={i}>{issue.page>0?'Página '+issue.page+' · ':''}Revise o diagrama e confirme o lado a jogar.</li>)}</ul></details>}
    </div>
   })}
  </section>

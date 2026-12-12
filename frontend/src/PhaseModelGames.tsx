@@ -61,7 +61,7 @@ export default function PhaseModelGames(){
   </div>
   {error&&<p role="alert">{error}</p>}
   {!data&&!error&&<p role="status">Buscando posições…</p>}
-  {data?.indexing&&<p role="status">Indexando o acervo local…</p>}
+  {data?.indexing&&<p role="status">Preparando o acervo local…</p>}
   {data&&!data.indexing&&!data.games.length&&<p>Nenhuma posição encontrada.</p>}
   {data?.games.map(g=><p key={g.id}>
    <a href={'?'+new URLSearchParams({game:String(g.id),ply:String(g.ply),return_to:origin})}>{g.white} × {g.black}</a> · {g.result}{g.year&&' · '+g.year}{' '}

@@ -1,5 +1,9 @@
 from contextlib import asynccontextmanager
-from fastapi import FastAPI
+import logging
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from starlette.exceptions import HTTPException
 from chessbuilder.db import connect, migrate
 
 @asynccontextmanager
@@ -32,6 +36,36 @@ async def lifespan(app):
         book_batches.stop()
 
 app = FastAPI(title="Chess Builder", lifespan=lifespan)
+
+log = logging.getLogger(__name__)
+
+
+def route_name(request: Request):
+    return getattr(request.scope.get("route"), "path", "unknown")
+
+
+@app.exception_handler(HTTPException)
+async def http_error(request: Request, exc: HTTPException):
+    log.warning("%s %s returned %s: %r", request.method, route_name(request), exc.status_code, exc.detail,
+                exc_info=exc.status_code >= 500)
+    content = {"detail": "Não foi possível concluir a ação."}
+    if exc.status_code == 422 and exc.detail in ("no_personal_games", "no_eligible_positions"):
+        content["code"] = exc.detail
+    return JSONResponse(content, status_code=exc.status_code, headers=exc.headers)
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_error(request: Request, exc: RequestValidationError):
+    fields = [(error["loc"], error["type"]) for error in exc.errors()]
+    log.warning("%s %s invalid fields: %s", request.method, route_name(request), fields)
+    return JSONResponse({"detail": "Confira os dados informados."}, status_code=422)
+
+
+@app.exception_handler(Exception)
+async def unexpected_error(request: Request, exc: Exception):
+    log.exception("%s %s failed", request.method, route_name(request))
+    return JSONResponse({"detail": "Tente novamente em instantes."}, status_code=500)
+
 
 @app.get("/api/health")
 def health():

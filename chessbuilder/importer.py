@@ -1,5 +1,6 @@
 import hashlib
 import io
+import logging
 import json
 import re
 import time
@@ -300,13 +301,19 @@ class PGNRequest(BaseModel):
     pgn:str=Field(min_length=1,max_length=20_000_000)
     username:str|None=None
 
+def import_summary(result):
+    for issue in result["errors"]:
+        logging.getLogger(__name__).warning("Import issue: %r", issue)
+    return {**result, "errors": [{"error": "Não foi possível importar este registro."} for _ in result["errors"]]}
+
+
 @router.post("/import/sync")
 def sync_endpoint(body:SyncRequest):
     if body.source not in ("chess.com","lichess"):
         raise HTTPException(422,"Fonte inválida")
     try:
         with httpx.Client(headers=HEADERS,timeout=httpx.Timeout(90,connect=15)) as client:
-            return sync(body.source,body.username,client)
+            return import_summary(sync(body.source,body.username,client))
     except (httpx.HTTPError,ValueError,KeyError) as exc:
         raise HTTPException(502,str(exc)) from exc
 
@@ -322,7 +329,7 @@ def import_pgn(body:PGNRequest):
         except ValueError as exc:
             errors.append({"game":i,"error":str(exc)})
     if not added and not skipped and not excluded and not errors: errors.append({"error":"Nenhuma partida encontrada"})
-    return {"added":added,"skipped":skipped,"excluded":excluded,"errors":errors}
+    return import_summary({"added":added,"skipped":skipped,"excluded":excluded,"errors":errors})
 
 @router.get("/accounts")
 def accounts():

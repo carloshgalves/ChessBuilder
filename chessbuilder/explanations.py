@@ -1,5 +1,6 @@
 """Optional evidence ordering adapter. No model-generated factual chess claims."""
 import json
+import logging
 import os
 from datetime import datetime,timezone
 from urllib.parse import urlparse
@@ -116,6 +117,7 @@ def assist(body:Assist):
     try:
         raw=provider(cfg,outgoing);steps=validate(raw,ids)
     except (httpx.HTTPError,ValueError,KeyError,TypeError,IndexError,AttributeError):
+        logging.getLogger(__name__).exception("External explanation failed")
         return result(fallback,"local","provider_unavailable_or_invalid")
     with connect() as c:c.execute("INSERT OR REPLACE INTO explanation_cache VALUES(?,?,?)",(cache_key,json.dumps(raw),now()))
     return result(steps,"external")

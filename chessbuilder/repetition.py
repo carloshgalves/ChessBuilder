@@ -87,7 +87,7 @@ def recent_collection(body:RecentCollection):
         games=[r[0] for r in c.execute("""SELECT id FROM games WHERE player_color IS NOT NULL
             AND source!='historical' AND (? IS NULL OR speed=?) ORDER BY played_at DESC,id DESC LIMIT ?""",
             (body.speed,body.speed,body.games)).fetchall()]
-    if not games:raise HTTPException(422,"Nenhuma partida pessoal encontrada no recorte")
+    if not games:raise HTTPException(422,"no_personal_games")
     result=generate(Generate(game_ids=games,limit=body.games))
     with connect() as c:
         rows=c.execute("""SELECT t.id,t.fen FROM training_items t JOIN games g ON g.id=t.game_id
@@ -99,7 +99,7 @@ def recent_collection(body:RecentCollection):
         if key not in seen:
             chosen.append(row['id']);seen.add(key)
         if len(chosen)>=body.size:break
-    if not chosen:raise HTTPException(422,"Nenhuma posição elegível. Analise partidas recentes em profundidade antes de gerar exercícios.")
+    if not chosen:raise HTTPException(422,"no_eligible_positions")
     collection=create_collection(Collection(name=body.name.strip(),item_ids=chosen))
     return {**collection,"items":len(chosen),"games_selected":len(games),"generation":result}
 

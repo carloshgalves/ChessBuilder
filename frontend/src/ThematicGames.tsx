@@ -96,7 +96,7 @@ export default function ThematicGames({mode}:{mode:Mode}){
  const title=mode==='opening'?line:labels[displayedTopic]??'Tema'
  const typicalPlan=mode==='opening'?'Navegue pelos lances seguintes para estudar a continuação.':
   plans[displayedTopic]??(game?.engine_move
-   ?'A seta indica a continuação analisada pelo Stockfish. Abra a partida para comparar com o lance jogado.'
+   ?'A seta indica a continuação sugerida na análise. Abra a partida para comparar com o lance jogado.'
    :'Examine a posição e compare com a continuação da partida.')
  const position=showExample&&game?.example?game.example:game
  const plan=game&&game.theme_color!==game.model_color?(counterplans[displayedTopic]||typicalPlan):typicalPlan
@@ -199,15 +199,15 @@ export default function ThematicGames({mode}:{mode:Mode}){
   </div>
   {catalogError&&<p role="alert">{catalogError}</p>}
   {(explorer||catalog?.engine_only.includes(currentTopic))&&<div className="toolbar">
-   {currentTopic!=='fortress'&&<button disabled={queueing} onClick={()=>void queueAnalysis()}>Analisar até 5 partidas do recorte com Stockfish</button>}
+   {currentTopic!=='fortress'&&<button disabled={queueing} onClick={()=>void queueAnalysis()}>Analisar até 5 partidas do recorte</button>}
    <button onClick={()=>setRetry(n=>n+1)}>Atualizar busca</button>
    {currentTopic==='fortress'?<span>Este tema usa empates confirmados pelas tabelas de finais locais.</span>:
-    catalog?.engine_only.includes(currentTopic)&&<span>Este tema usa análises do Stockfish ou tabelas de finais.</span>}
+    catalog?.engine_only.includes(currentTopic)&&<span>Este tema usa análises de partidas ou tabelas de finais.</span>}
    {queueMessage&&<span role="status">{queueMessage}</span>}
   </div>}
   {error&&<p role="alert">Falha ao consultar o acervo. {error} <button onClick={()=>setRetry(n=>n+1)}>Tentar novamente</button></p>}
   {!data&&!error&&<p role="status">Buscando partidas…</p>}
-  {data?.indexing&&<p role="status">Indexando o acervo local{data.pending!==null?' · '+data.pending.toLocaleString('pt-BR')+' partidas pendentes':''}.</p>}
+  {data?.indexing&&<p role="status">Preparando o acervo local{data.pending!==null?' · '+data.pending.toLocaleString('pt-BR')+' partidas pendentes':''}.</p>}
   {data&&!game&&!data.indexing&&<div className="panel"><h3>Nenhuma partida neste recorte</h3><p>Altere os filtros para ampliar a busca.</p></div>}
   {game&&position&&data&&<div className="model-study">
    <div className="model-position">
@@ -215,7 +215,7 @@ export default function ThematicGames({mode}:{mode:Mode}){
     <Board fen={position.fen} flipped={game.model_color==='black'} markedSquares={marked} arrows={arrow&&displayedMove?[{from:displayedMove.slice(0,2),to:displayedMove.slice(2,4),kind:'reply'}]:[]}/>
     <div className="model-player"><i className={'model-stone '+game.model_color} aria-hidden="true"/><strong>{game.model_player}</strong>{game.master===1&&<small>Jogador modelo</small>}</div>
     <div className="model-board-caption"><span>Lance {position.fen.split(' ')[5]} · {position.fen.split(' ')[1]==='w'?'Brancas':'Pretas'} jogam</span>
-    {displayedMove&&<label><input type="checkbox" checked={arrow} onChange={e=>{setArrow(e.target.checked);localStorage.setItem('cb.models.arrow',e.target.checked?'1':'0')}}/> {game.engine_move&&position===game?'Mostrar lance do Stockfish':'Mostrar lance da partida'}{arrow&&displayedSan?' · '+displayedSan:''}</label>}</div>
+    {displayedMove&&<label><input type="checkbox" checked={arrow} onChange={e=>{setArrow(e.target.checked);localStorage.setItem('cb.models.arrow',e.target.checked?'1':'0')}}/> {game.engine_move&&position===game?'Mostrar lance sugerido':'Mostrar lance da partida'}{arrow&&displayedSan?' · '+displayedSan:''}</label>}</div>
    </div>
    <div className="model-reading">
     <article className="model-plan"><h3>{title}</h3><small>{[game.site,game.year,game.eco,game.opening].filter(Boolean).join(' · ')}</small><p>{focus}{plan}</p>

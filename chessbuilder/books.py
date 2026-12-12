@@ -2,6 +2,7 @@
 import base64
 import hashlib
 import io
+import logging
 import json
 import re
 import shutil
@@ -378,5 +379,7 @@ def generate_reviewed(mid:int):
                         solution_page=row["solution_page"])
             result=review_candidate(row["id"],body,require_current=True)
             if result["item_id"]:ids.append(result["item_id"])
-        except HTTPException as exc:errors.append({"id":row["id"],"message":str(exc.detail)})
+        except HTTPException as exc:
+            logging.getLogger(__name__).warning("Diagram %s: %r", row["id"], exc.detail)
+            errors.append({"id":row["id"],"message":"Revise a posição."})
     return {"item_ids":ids,"errors":errors}

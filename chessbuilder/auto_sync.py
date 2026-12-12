@@ -88,7 +88,7 @@ def status():
     with connect() as c:
         rows=[dict(r) for r in c.execute("""SELECT a.id,a.source,a.username,s.last_attempt,s.last_success,s.next_poll,
             COALESCE(s.last_added,0) AS last_added,COALESCE(s.total_added,0) AS total_added,
-            COALESCE(s.status,'pending') AS status,s.error FROM accounts a LEFT JOIN auto_sync_accounts s
+            COALESCE(s.status,'pending') AS status FROM accounts a LEFT JOIN auto_sync_accounts s
             ON s.account_id=a.id WHERE a.source IN ('lichess','chess.com') ORDER BY a.id""")]
         cleanup=c.execute("SELECT removed FROM data_cleanup WHERE key='daily-v1'").fetchone()
     return {"enabled":enabled(),"accounts":rows,"total_added":sum(r["total_added"] for r in rows),"daily_removed":cleanup[0] if cleanup else 0}

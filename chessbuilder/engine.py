@@ -351,10 +351,10 @@ def jobs(status:Literal["queued","running","paused","done","failed","cancelled"]
     with connect() as c:
         c.execute("BEGIN")
         total=c.execute("SELECT COUNT(*)"+join+where,args).fetchone()[0]
-        rows=c.execute("SELECT j.*,g.white,g.black,g.account_id,g.source,g.speed,g.played_at,"+total_sql()+" AS total_plies,"+saved_sql()+" AS saved_plies"+join+where+
+        rows=c.execute("SELECT j.id,j.game_id,j.status,j.settings,j.next_ply,g.white,g.black,g.account_id,g.source,g.speed,g.played_at,"+total_sql()+" AS total_plies,"+saved_sql()+" AS saved_plies"+join+where+
             " ORDER BY CASE j.status WHEN 'running' THEN 0 WHEN 'queued' THEN 1 WHEN 'paused' THEN 2 WHEN 'failed' THEN 3 ELSE 4 END,j.priority DESC,g.played_at DESC,j.id DESC LIMIT ? OFFSET ?",(*args,limit,offset)).fetchall()
         counts={r[0]:r[1] for r in c.execute("SELECT status,COUNT(*) FROM jobs GROUP BY status")}
-        return {"engine_available":bool(executable()),"engine_path":executable(),"worker":dict(worker_health),"temperatures_c":temperatures(),"counts":counts,"total":total,"offset":offset,"limit":limit,"jobs":[dict(r) for r in rows]}
+        return {"engine_available":bool(executable()),"counts":counts,"total":total,"offset":offset,"limit":limit,"jobs":[dict(r) for r in rows]}
 
 @router.post("/analysis/jobs/{job_id}/{action}")
 def control(job_id:int,action:str):

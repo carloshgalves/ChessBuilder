@@ -116,8 +116,8 @@ def detail(game_id:int,job_id:int|None=None):
             job=c.execute("SELECT j.* FROM jobs j WHERE j.game_id=? AND j.id=? AND "+saved_sql()+">0",(game_id,job_id)).fetchone()
             if not job:raise HTTPException(404,"Análise salva não encontrada nesta partida")
         analyses=get_analyses(c,job)
-        active=c.execute("SELECT id,status,error FROM jobs WHERE game_id=? AND status IN ('queued','running') ORDER BY id DESC LIMIT 1",(game_id,)).fetchone()
-        latest=c.execute("SELECT id,status,error FROM jobs WHERE game_id=? ORDER BY id DESC LIMIT 1",(game_id,)).fetchone()
+        active=c.execute("SELECT id,status FROM jobs WHERE game_id=? AND status IN ('queued','running') ORDER BY id DESC LIMIT 1",(game_id,)).fetchone()
+        latest=c.execute("SELECT id,status FROM jobs WHERE game_id=? ORDER BY id DESC LIMIT 1",(game_id,)).fetchone()
     timing=annotate_timing(game,moves)
     from chessbuilder.tactics import diagnose,phase
     from chessbuilder.strategy import diagnose_strategy
@@ -136,7 +136,7 @@ def detail(game_id:int,job_id:int|None=None):
         board.push_uci(move["uci"])
     from chessbuilder.historical_metadata import event_metadata
     metadata=event_metadata(None,game["pgn"],game["white"],game["black"],game["played_at"])
-    return {"game":{**{k:game[k] for k in game.keys() if k!="pgn"},"event":metadata["event"],"year":metadata["year"]},"moves":moves,"job":dict(job) if job else None,"available_jobs":available,"metrics":summarize(analyses.values()),"metric_version":METRIC_VERSION,"timing":timing,"coverage":{"saved":len(analyses),"total":len(moves),"status":"no_moves" if not moves else "complete" if len(analyses)==len(moves) else "partial" if analyses else "unanalysed"},"active_job":dict(active) if active else None,"latest_job":dict(latest) if latest else None}
+    return {"game":{**{k:game[k] for k in game.keys() if k!="pgn"},"event":metadata["event"],"year":metadata["year"]},"moves":moves,"job":{k:job[k] for k in job.keys() if k!="error"} if job else None,"available_jobs":available,"metrics":summarize(analyses.values()),"metric_version":METRIC_VERSION,"timing":timing,"coverage":{"saved":len(analyses),"total":len(moves),"status":"no_moves" if not moves else "complete" if len(analyses)==len(moves) else "partial" if analyses else "unanalysed"},"active_job":dict(active) if active else None,"latest_job":dict(latest) if latest else None}
 
 @router.get("/games/{game_id}/pgn",response_class=PlainTextResponse)
 def export(game_id:int):
