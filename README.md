@@ -4,7 +4,7 @@
 
 Plataforma local de análise e treinamento de xadrez baseada no histórico de partidas do jogador. O Chess Builder conecta análise computacional, diagnóstico de competências e prática personalizada em um ciclo contínuo de aprendizagem.
 
-> Status: em desenvolvimento, com as fases F0–F29 integradas, F30 em desenvolvimento e o roadmap bibliográfico F31–F46 definido. Acompanhe as [issues do projeto](https://github.com/carloshgalves/ChessBuilder/issues).
+> Em desenvolvimento. Consulte a [auditoria funcional H0](docs/auditoria-h0.md) para ver o que foi testado, as limitações e a próxima etapa. O roadmap descreve o escopo planejado. Os requisitos ficam nas [issues do projeto](https://github.com/carloshgalves/ChessBuilder/issues).
 
 ## Funcionalidades
 
