@@ -5,7 +5,7 @@ Entrada pelo [estado vigente](state.md). Para uma correção comum, consulte só
 ## Três camadas
 
 1. **Compartilhada.** [AGENTS.md](../AGENTS.md) concentra regras de trabalho. [Estado](state.md) aponta para a intenção, autoridade, decisão vigente e próxima ação. Cada história tem uma referência canônica e versão. Ler a issue, especificação ou pedido pertinente antes de preparar o recorte. Resolver divergência com o proprietário, sem deduzir aceite do status Git.
-2. **Especializada.** [Orquestrador](roles/orchestrator.md), [analista](roles/analyst.md), [UX](roles/ux.md), [arquiteto](roles/architect.md) e [desenvolvedor](roles/developer.md). [QA](roles/qa.md) e [usuário](roles/user.md) são temporários. Aprofundar só por chave de domínio. O índice aponta para documentos existentes. [Pedagogia](pedagogy.md) separa evidência de hipóteses.
+2. **Especializada.** [Orquestrador](roles/orchestrator.md), [analista](roles/analyst.md), [UX](roles/ux.md), [arquiteto](roles/architect.md) e [desenvolvedor](roles/developer.md). [QA](roles/qa.md) e [usuário](roles/user.md) são temporários. O pacote seleciona as chaves do papel e domínio. Para aprofundar, use --topic em flow.py. Recortes #Lx-Ly usam linhas inclusivas. Confira o conteúdo ao mudar arquivos, pois linhas válidas podem ter mudado de sentido. O índice aponta para documentos existentes. [Pedagogia](pedagogy.md) separa evidência de hipóteses.
 3. **Temporária.** Manter tarefa, passagem, resultados, falhas descartadas e eventos em diretório privado fora do Git. Na retomada, passar a última decisão aplicável, pendências, critério e prova mínima. Promover decisões duradouras ao documento ou issue pertinente. Manter medições históricas fora da abertura. Consultar [H0.1](../docs/h0-1.md) e [H0](../docs/auditoria-h0.md) apenas por necessidade.
 
 ## Uso local
@@ -22,7 +22,36 @@ python3 .harness/flow.py @git
 python3 -m pytest -q tests/test_harness_flow.py tests/test_harness_metrics.py
 ```
 
-Use arquivo JSON ou `-` para stdin no lugar de `@training`. [Exemplos](examples.json) cobrem D0–D5. O plano **não executa comandos**, não inicia agentes, não altera Git e não aceita decisões de autorização da tarefa. `planned` indica recomendação. `classify` pede apenas desambiguação. `blocked` exige ler blockers, mesmo com exit 0 de planejamento. Entrada inválida ou pedido de pacote bloqueado retorna 2. Se o catálogo da CLI não corresponder ao executor, consultar a lista nativa dele. Não assumir equivalência nem substituir modelo em silêncio.
+Use arquivo JSON ou `-` para stdin no lugar de `@training`. [Exemplos](examples.json) cobrem D0–D5. O plano de flow.py **não executa comandos**, não inicia agentes, não altera Git e não aceita decisões de autorização da tarefa. `planned` indica recomendação. `classify` pede apenas desambiguação. `blocked` exige ler blockers, mesmo com exit 0 de planejamento. Entrada inválida ou pedido de pacote bloqueado retorna 2. Se o catálogo da CLI não corresponder ao executor, consultar a lista nativa dele. Não assumir equivalência nem substituir modelo em silêncio.
+
+### Despacho opcional
+
+[dispatch.py](dispatch.py) usa o plano de flow.py. Sem `--run`, mostra o digest do lote, os papéis, gates, modelos, esforços, pacotes e número máximo de sessões. O operador confere o escopo autorizado, os arquivos, o catálogo e até a rota de correção antes de fornecer o valor de `approval` fora do JSON. Ele substitui a conferência etapa a etapa só nesse lote. Não há autenticação pelo hash. Nunca encadear automaticamente a prévia com a liberação. Alterar o rascunho, o pacote, o instrumento ou a rota exige nova conferência.
+
+Para reproduzir o ensaio com o catálogo e diretório temporário acima, prepare o caso sintético abaixo. Use apenas dados autorizados para envio ao modelo.
+
+```bash
+python3 - "$work/task.json" <<'PY'
+import json, sys
+t = json.load(open(".harness/examples.json"))["copy"]
+t.update(independent=True,
+         goal="Revisar rótulo português. A versão correta é “Abrir análise”. Autor deve devolver só o texto corrigido.",
+         criteria=["AC1 rótulo idêntico a Abrir análise, incluindo acentuação, sem aspas"])
+with open(sys.argv[1], "w") as f:
+    json.dump(t, f)
+PY
+printf %s 'Abrir analise' > "$work/draft"
+python3 .harness/dispatch.py "$work/task.json" --models "$work/models.json" --review --draft "$work/draft"
+# Somente após conferir o lote, definir approval com o valor inspecionado.
+python3 .harness/dispatch.py "$work/task.json" --models "$work/models.json" --review --draft "$work/draft" \
+  --run "${approval:?lote ainda sem liberação}" > "$work/results.jsonl"
+```
+
+- Para uma consulta, omitir `--review --draft ARQUIVO`. Usar `--role user` ou `--role qa` para avaliação avulsa quando prevista. A única operação D0 executável aqui é `@git` com `git status --short`. Saída local inclui nomes de arquivos. Testes e métricas continuam nos scripts próprios.
+- Com `--review`, a sequência precisa começar com responsável único e QA. Sem rascunho, gerar artefato primeiro. Com rascunho de até 2.000 caracteres, começar pelo QA. Em ambos os casos, o QA transcreve o original e informa veredito e evidência. O programa exige correspondência literal. Um finding volta diretamente ao responsável com o artefato e a observação. Recalcular nível com uma falha e reavaliar a correção em sessão nova. Máximo de quatro consultas, ou três com rascunho. Nenhuma sessão supervisora.
+- Cada consulta usa `codex exec --json --output-schema` em pasta temporária nova, leitura apenas, sem histórico herdado. Desliga apps, plugins, shell, execução unificada, busca web e subagentes. Aceita texto e imagens PNG de docs/h0. Recusa outras ferramentas e bloqueia visual sem imagem. Limites por chamada de 36.000 bytes de texto e 120 s. A imagem, o ambiente e a geração ficam fora da estimativa. Execução local pressupõe código confiável, cliente compatível e árvore estável durante o lote.
+- Cada linha privada guarda papel, nível, modelo e esforço **pedidos**, ID, uso, duração e resultado. Para conciliar, comparar localmente o ID com a sessão correspondente, `token_usage_record.model`, `turn_context.effort` e somas de usage antes de registrar um evento run. Não enviar o resultado bruto a measure.py nem publicar IDs. Em interrupção, reconciliar também sessões que não chegaram a produzir linha.
+- Saída 0 indica operação ou parecer ok. Ainda faltam os demais gates, inclusive usuário e proprietário. Saída 1 indica finding pendente ou bloqueio. Saída 2 indica entrada, processo ou resposta inválidos. Sem retentativa silenciosa, comunicação externa, escrita no produto, aceite ou integração. Resolver ambiguidade, dependência, causa entre áreas e revisão de escopo fora do lote.
 
 ### Matriz e fluxo
 
@@ -40,7 +69,7 @@ A classificação toma o máximo entre piso do tipo, risco, domínio, ferramenta
 
 Modelos completos e esforços estão em [flow.py](flow.py). `low/medium/high/critical` elevam o piso para 0/2/4/5. SQLite ou Stockfish em tarefas cognitivas impõem D3, visual D2 e ambiguidade complexa D4. D0 não promove execução a análise. Dividir interpretação em nova tarefa. Exemplo de operação autorizada em D0 é `git status --short`. Não passar nenhum texto da tarefa ao shell.
 
-- Pendências bloqueiam. Ambiguidade simples chama Luna low só para classificar. Ambiguidade complexa ou recorrente chama Sol medium. Atualizar a tarefa com resultado justificado antes de encaminhar. Se alterar intenção, registrar decisão humana.
+- Pendências bloqueiam. Ambiguidade simples indica Luna low só para classificar. Ambiguidade complexa ou recorrente indica Sol medium. Atualizar a tarefa com resultado justificado antes de encaminhar. Se alterar intenção, registrar decisão humana.
 - Para cada papel, usar `--role` e verificar disponibilidade específica. A presença no catálogo não garante cota ou execução. Só o papel selecionado é conferido. Ausência de esforço/modelo bloqueia o pacote. Para outro executor, reavaliar explicitamente a matriz e registrar a diferença.
 - Para troca de papel, avaliadores, retorno ao responsável e consulta Git, o plano fornece `checkpoint`. O operador confere aprovação já existente, escopo, critérios, fontes, dependências, SHA e evidência da etapa anterior. Repetir a chamada com `--release HASH` e, para papel cognitivo, `--pack`. O hash vincula entrada e etapa. **Não é autorização, assinatura nem controle de acesso.** Não realimentá-lo automaticamente. Mesmo com o hash, bloqueios de decisão, ambiguidade e dependência continuam. Proposta termina no gate do proprietário.
 - Valide o commit real com `git rev-parse HEAD` e `git status --short` na árvore alvo. O roteador verifica apenas o formato da referência. Os exemplos apontam à versão das evidências de H0. No uso real, preparar pacote novo se mudar commit, diff, contrato ou aceite.

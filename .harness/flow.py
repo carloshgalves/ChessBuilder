@@ -155,6 +155,23 @@ def route(t, role=None, catalog=None, release=None):
                 catalog_checked_for=actor if model and catalog is not None else None)
 
 
+def knowledge(ref):
+    name, _, span = ref.partition("#")
+    path = (ROOT / name).resolve()
+    require(path.is_relative_to(ROOT) and path.is_file() and
+            path.suffix in {".md", ".py", ".css", ".ts", ".tsx", ".yml", ".json", ".toml"},
+            "knowledge path")
+    content = path.read_text(encoding="utf-8")
+    if not span:
+        return content
+    match = re.fullmatch(r"L([1-9][0-9]*)-L([1-9][0-9]*)", span)
+    require(match, "invalid excerpt")
+    start, end = map(int, match.groups())
+    lines = content.splitlines(keepends=True)
+    require(start <= end <= len(lines), "stale excerpt")
+    return "".join(lines[start - 1:end])
+
+
 def packet(t, plan, topics=()):
     role = plan["role"]
     require(role and plan["state"] != "blocked", "blocked or mechanical")
@@ -162,11 +179,21 @@ def packet(t, plan, topics=()):
     selected = ["AGENTS.md", f".harness/roles/{role}.md"]
     if role not in BLIND:
         selected.append(".harness/state.md")
-        keys = [] if role == "orchestrator" else [t["domain"]]
-        if role == "analyst" and t["kind"] == "proposal":
-            keys.append("pedagogy")
+        keys = ["workflow"] if role == "orchestrator" else [t["domain"]]
+        if role == "analyst" and (t["kind"] == "proposal" or t["domain"] in {"coach", "retention", "curriculum"}):
+            keys.extend(["pedagogy", "coach", "curriculum"])
         if role == "architect":
-            keys.append("architecture")
+            keys.extend(["architecture", "runtime", "identity"])
+            if t["domain"] == "competition":
+                keys.append("calendar")
+        if role == "ux":
+            keys.append("design")
+            if t["domain"] == "review":
+                keys.append("replay")
+        if role == "developer" and t["kind"] != "copy":
+            keys.append("engineering")
+            if t["domain"] == "review":
+                keys.append("replay")
         for key in keys + list(topics):
             require(key in INDEX, "topic")
             selected.extend(INDEX[key])
@@ -174,9 +201,7 @@ def packet(t, plan, topics=()):
     task = {key: value for key, value in t.items() if role not in BLIND or key in public}
     parts = {"task": json.dumps(task, ensure_ascii=False, sort_keys=True)}
     for name in dict.fromkeys(selected):
-        path = (ROOT / name).resolve()
-        require(path.is_relative_to(ROOT) and path.suffix == ".md" and path.is_file(), "knowledge path")
-        parts[name] = path.read_text(encoding="utf-8")
+        parts[name] = knowledge(name)
     body = "\n".join(f"## {k}\n{v}" for k, v in parts.items())
     raw = body.encode()
     instruments = [hashlib.sha256((ROOT / ref).read_bytes()).hexdigest()
@@ -186,6 +211,12 @@ def packet(t, plan, topics=()):
     require(estimate <= 12000, "context budget exceeded, narrow scope")
     return dict(role=role, sources=list(parts), sha256=digest,
                 bytes=len(raw), estimated_tokens=estimate, body=body)
+
+
+def read_task(name):
+    if name.startswith("@"):
+        return json.loads((HERE / "examples.json").read_text())[name[1:]]
+    return json.load(sys.stdin) if name == "-" else json.loads(Path(name).read_text())
 
 
 def main():
@@ -199,10 +230,7 @@ def main():
     parser.add_argument("--expect", help="previous packet SHA-256")
     args = parser.parse_args()
     try:
-        if args.task.startswith("@"):
-            t = json.loads((HERE / "examples.json").read_text())[args.task[1:]]
-        else:
-            t = json.load(sys.stdin) if args.task == "-" else json.loads(Path(args.task).read_text())
+        t = read_task(args.task)
         catalog = json.loads(args.models.read_text()) if args.models else None
         require(args.release is None or re.fullmatch("[a-f0-9]{64}", args.release), "checkpoint")
         require(args.expect is None or re.fullmatch("[a-f0-9]{64}", args.expect), "expected digest")
