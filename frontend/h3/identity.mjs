@@ -1,4 +1,4 @@
-// Run after npm run build. Upstream HTTP is disabled by the private H2 server.
+// Run after python .harness/gate.py build. Upstream HTTP is disabled by the private H2 server.
 import {chromium, expect} from '@playwright/test'
 import {execFileSync,spawn} from 'node:child_process'
 import {once} from 'node:events'

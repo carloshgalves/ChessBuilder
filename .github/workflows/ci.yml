@@ -76,3 +76,9 @@ jobs:
         run: node --test frontend/h2/lab.guard.mjs
       - name: H3 acceptance against H2
         run: python .harness/gate.py run
+      - name: H3 journey variations
+        run: |
+          for journey in frontend/h3/*.mjs; do
+            python .harness/gate.py verify
+            node "$journey"
+          done
