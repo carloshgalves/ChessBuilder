@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 import httpx
 from fastapi import APIRouter
 from chessbuilder.db import connect
-from chessbuilder.importer import HEADERS,SYNC_LOCK,sync_unlocked
+from chessbuilder.importer import HEADERS,SYNC_LOCK,RetryLater,sync_unlocked
 
 router=APIRouter(prefix="/api/auto-sync")
 log=logging.getLogger(__name__)
@@ -37,11 +37,14 @@ def sync_once(account,client,clock=time.time):
         with connect() as c:
             c.execute("INSERT OR IGNORE INTO auto_sync_accounts(account_id) VALUES(?)",(aid,))
             c.execute("UPDATE auto_sync_accounts SET status='running',last_attempt=? WHERE account_id=?",(stamp(),aid))
-        added=0;error=None
+        added=0;error=None;retry_after=0
         try:
             result=sync_unlocked(source,account["username"],client)
             added=result["added"]
             if result["errors"]:error=f'{len(result["errors"])} registros pendentes: '+str(result["errors"][0].get("error",""))[:300]
+        except RetryLater as exc:
+            retry_after=exc.seconds
+            error=str(exc)
         except Exception as exc:
             error=str(exc)[:400];log.warning("Automatic synchronization %s/%s: %s",source,account["username"],error)
         with connect() as c:
@@ -50,7 +53,7 @@ def sync_once(account,client,clock=time.time):
             delay=min(3600,max(interval(source),60)*2**min(failures,5))
             c.execute("""UPDATE auto_sync_accounts SET status=?,last_success=CASE WHEN ? IS NULL THEN ? ELSE last_success END,
               next_poll=?,last_added=?,total_added=total_added+?,failures=?,error=? WHERE account_id=?""",
-              ("error" if error else "idle",error,stamp(),clock()+delay,added,added,failures,error,aid))
+              ("error" if error else "idle",error,stamp(),clock()+max(delay,retry_after),added,added,failures,error,aid))
         return True
     finally:
         SYNC_LOCK.release()

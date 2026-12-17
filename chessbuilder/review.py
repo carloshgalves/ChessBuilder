@@ -3,6 +3,7 @@ import math
 import chess
 from fastapi import APIRouter,HTTPException,Query
 from fastapi.responses import PlainTextResponse
+from chessbuilder.perspective import perspectives, seat_filter
 from chessbuilder.db import connect
 from chessbuilder.replay_timing import annotate_timing
 from chessbuilder.integrity import saved_sql,total_sql,complete_sql,valid_sql
@@ -65,11 +66,8 @@ def filters(source=None,speed=None,color=None,result=None,opening=None,search=No
     for column,value in (("source",source),("speed",speed),("result",result)):
         if column=="source" and value=="nonhistorical":clauses.append("g.source!='historical'")
         elif value is not None and value!="": clauses.append("g."+column+"=?");args.append(value)
-    if color:
-        if account_id is None:clauses.append("g.player_color=?");args.append(color)
-        else:clauses.append("EXISTS(SELECT 1 FROM game_accounts gc WHERE gc.game_id=g.id AND gc.account_id=? AND gc.player_color=?)");args.extend([account_id,color])
-    if account_id is not None:
-        clauses.append("EXISTS(SELECT 1 FROM game_accounts ga WHERE ga.game_id=g.id AND ga.account_id=?)");args.append(account_id)
+    seats,params=seat_filter(account_id,color)
+    clauses.extend(seats);args.extend(params)
     if opening:
         clauses.append("(g.opening LIKE ? OR g.eco LIKE ?)");args.extend(["%"+opening+"%"]*2)
     if search:
@@ -83,12 +81,9 @@ def filters(source=None,speed=None,color=None,result=None,opening=None,search=No
 def games(source:str|None=None,speed:str|None=None,color:str|None=None,result:str|None=None,opening:str|None=None,search:str|None=None,start:str|None=None,end:str|None=None,status:str|None=None,account_id:int|None=None,limit:int=Query(100,ge=1,le=500),offset:int=Query(0,ge=0)):
     where,args=filters(source,speed,color,result,opening,search,start,end,status,account_id)
     with connect() as c:
+        c.execute("BEGIN")
         rows=c.execute("SELECT g.id,g.source,g.played_at,g.speed,g.white,g.black,g.white_rating,g.black_rating,g.result,g.player_color,g.opening,g.eco,"+game_status_sql()+" AS analysis_status FROM games g"+where+" ORDER BY g.played_at DESC,g.id DESC LIMIT ? OFFSET ?",(*args,limit,offset))
-        result=[dict(r) for r in rows]
-        if account_id is not None:
-            for r in result:
-                r["player_color"]=c.execute("SELECT player_color FROM game_accounts WHERE game_id=? AND account_id=?",(r["id"],account_id)).fetchone()[0]
-        return result
+        return perspectives(c,rows,account_id)
 
 def line(board,pv):
     b=board.copy()
