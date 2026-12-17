@@ -1,0 +1,93 @@
+{
+  "git": {
+    "id": "P0",
+    "kind": "git-status",
+    "risk": "low",
+    "domain": "workflow",
+    "goal": "Consultar estado Git autorizado, sem escrita.",
+    "criteria": [
+      "AC1 listar alterações sem modificá-las"
+    ],
+    "tools": [
+      "git"
+    ],
+    "revision": "5f68be621f6acd88d2f82e7ddc238903307e0147",
+    "source": "SIM-0"
+  },
+  "copy": {
+    "id": "P1",
+    "kind": "copy",
+    "risk": "low",
+    "domain": "review",
+    "goal": "Simular correção de acento em texto de ajuda.",
+    "criteria": [
+      "AC1 preservar significado e destino"
+    ],
+    "revision": "5f68be621f6acd88d2f82e7ddc238903307e0147",
+    "source": "SIM-1"
+  },
+  "visual": {
+    "id": "P2",
+    "kind": "ui",
+    "risk": "low",
+    "domain": "review",
+    "goal": "Avaliar em simulação a legibilidade do tabuleiro para um iniciante em partida rápida.",
+    "criteria": [
+      "AC1 verificar tabuleiro inteiro e comandos de avanço em 390 × 844",
+      "AC2 declarar o que a imagem não prova"
+    ],
+    "instruments": [
+      "docs/h0/36-focus-mobile.png"
+    ],
+    "tools": [
+      "image"
+    ],
+    "revision": "5f68be621f6acd88d2f82e7ddc238903307e0147",
+    "source": "SIM-2"
+  },
+  "training": {
+    "id": "P3",
+    "kind": "proposal",
+    "risk": "medium",
+    "domain": "retention",
+    "goal": "Propor como medir retenção tática de um intermediário com 20 min/dia. Não implementar.",
+    "criteria": [
+      "AC1 distinguir memorização de transferência",
+      "AC2 atribuir Woodpecker e separar adaptação"
+    ],
+    "revision": "5f68be621f6acd88d2f82e7ddc238903307e0147",
+    "source": "SIM-3"
+  },
+  "storage": {
+    "id": "P4",
+    "kind": "investigation",
+    "risk": "high",
+    "domain": "competition",
+    "goal": "Investigar em cópia uma divergência de persistência após reinício.",
+    "criteria": [
+      "AC1 comparar antes e depois sem alterar a base original"
+    ],
+    "tools": [
+      "sqlite"
+    ],
+    "independent": true,
+    "revision": "5f68be621f6acd88d2f82e7ddc238903307e0147",
+    "source": "SIM-4"
+  },
+  "critical": {
+    "id": "P5",
+    "kind": "feature",
+    "risk": "critical",
+    "domain": "identity",
+    "goal": "Simular avaliação de risco de migração de identidade. Não executar.",
+    "criteria": [
+      "AC1 definir reversibilidade e integridade"
+    ],
+    "tools": [
+      "sqlite"
+    ],
+    "independent": true,
+    "revision": "5f68be621f6acd88d2f82e7ddc238903307e0147",
+    "source": "SIM-5"
+  }
+}

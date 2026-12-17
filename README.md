@@ -6,6 +6,8 @@ Plataforma local de análise e treinamento de xadrez baseada no histórico de pa
 
 > Em desenvolvimento. Consulte a [auditoria funcional H0](docs/auditoria-h0.md) para ver o que foi testado, as limitações e a próxima etapa. O roadmap descreve o escopo planejado. Os requisitos ficam nas [issues do projeto](https://github.com/carloshgalves/ChessBuilder/issues).
 
+[Processo de engenharia](.harness/README.md) · [Estado e próxima etapa](.harness/state.md)
+
 ## Funcionalidades
 
 | Módulo | Funcionalidades |
