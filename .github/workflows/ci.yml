@@ -3,6 +3,10 @@ on:
   pull_request:
   workflow_dispatch:
     inputs:
+      h2:
+        description: Run H1 acceptance separately (known failures return nonzero)
+        type: boolean
+        default: false
       runner:
         description: Runner for the combined verification
         type: choice
@@ -76,3 +80,12 @@ jobs:
         run: npx playwright test
         env:
           CHESSBUILDER_DATA_DIR: ${{ runner.temp }}/chessbuilder-e2e
+      - name: H2 browser permission regression
+        run: node --test frontend/h2/lab.guard.mjs
+      - name: H1 acceptance (opt-in, isolated from regression)
+        if: inputs.h2
+        run: |
+          status=0
+          python -m pytest -q acceptance --tb=short || status=1
+          node frontend/h2/journey.mjs || status=1
+          exit "$status"

@@ -1,7 +1,7 @@
-# Estado operacional · H1 aprovada com ajustes
+# Estado operacional · H2 em revisão
 
-H0 (#88, 4d60cac) e H0.1 (#89, d2e9257) integradas após aprovação do proprietário. H1 autorizada apenas para especificação. Consultar a [matriz H1](../docs/h1.md) e seguir o link do critério em análise. A revisão de produto é d2e9257. A árvore local de treino semanal continua fora do escopo.
+H0 (#88), H0.1 (#89) e H1 (#90, fd25a73) integradas após aprovação do proprietário. Consultar a [matriz H1](../docs/h1.md) e seguir o link do critério. Políticas de produto na matriz. Desempenho experimental. P-A a P-C limitados a especificação e pilotos controlados.
 
-Após integrar H1, iniciar H2 apenas para instrumentação, reprodução e avaliação. Aguardar aprovação humana para H3. O [plano de testes](../docs/h1/h2.md) indica como reproduzir primeiro A–D da [H0](../docs/auditoria-h0.md). Conferir o novo HEAD e alterações de requisitos antes de usar evidência anterior. Decisões de produto na matriz H1. Metas de desempenho experimentais. Pilotos P-A a P-C controlados, sem implantação ampla. Não inferir aceite nem encerramento de issue de uma integração.
+[H2](../docs/h2.md) instrumenta e reproduz sem alterar o produto. [Operação e avaliação independente](../docs/h2/operacao.md). Verificar revisão, contratos e alterações de requisitos antes de reutilizar evidências. A árvore local de treino semanal continua fora do escopo.
 
-Fonte de intenção transversal no README. O pedido vigente e as decisões explícitas do proprietário delimitam o escopo. Issues concentram histórias, regras e critérios com versão e aceite. Uma issue aberta ou PR integrada por si só não comprova aprovação nem qualidade. Sem decisão registrada, uma ideia continua proposta.
+Aguardar aprovação explícita antes de iniciar H3. Integração não comprova aceite, qualidade nem encerramento de issue. Pedido vigente e decisões do proprietário delimitam o escopo.

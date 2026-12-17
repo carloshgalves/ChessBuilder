@@ -26,6 +26,8 @@ Use arquivo JSON ou `-` para stdin no lugar de `@training`. [Exemplos](examples.
 
 ### Despacho opcional
 
+Para avaliação interativa em aplicação isolada, consultar [H2](../docs/h2/operacao.md). As restrições a imagens estáticas abaixo se aplicam ao dispatcher textual.
+
 [dispatch.py](dispatch.py) usa o plano de flow.py. Sem `--run`, mostra o digest do lote, os papéis, gates, modelos, esforços, pacotes e número máximo de sessões. O operador confere o escopo autorizado, os arquivos, o catálogo e até a rota de correção antes de fornecer o valor de `approval` fora do JSON. Ele substitui a conferência etapa a etapa só nesse lote. Não há autenticação pelo hash. Nunca encadear automaticamente a prévia com a liberação. Alterar o rascunho, o pacote, o instrumento ou a rota exige nova conferência.
 
 Para reproduzir o ensaio com o catálogo e diretório temporário acima, prepare o caso sintético abaixo. Use apenas dados autorizados para envio ao modelo.
