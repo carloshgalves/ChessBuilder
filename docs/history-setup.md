@@ -1,2 +1,7 @@
 # Ready historical library
-On startup a local background worker prepares the championship events and individual champion collections, independently of Stockfish. Completed collections are recorded in SQLite and are not downloaded again. Legacy collections are verified once using idempotent imports. Interrupted imports resume on the next launch; failed sources are retried then. Network access to PGN Mentor is needed for first setup; the data is not bundled in the repository. Set CHESSBUILDER_AUTO_HISTORY=0 to disable provisioning for offline use. The interface separates career, title events and other collections; a shared game can belong to both collections without duplicating its stored analysis. Custom local PGN import remains in Other collections. Historical review does not expose the PGN export button.
+
+On startup a background worker installs local event snapshots from `chessbuilder/event_seeds`, including world title events. It checks the manifest and SQLite database and skips a matching published snapshot. The worker revisits the event catalog every 15 minutes. See `history_setup.provision_events` and `event_seed.install`.
+
+Individual champion career collections use PGN Mentor over the network. Progress is recorded in SQLite. Pending and failed collections are tried again at startup. Set `CHESSBUILDER_AUTO_HISTORY=0` to disable automatic provisioning of both sources, including installation of bundled events. Stockfish runs separately.
+
+A game can belong to multiple collections without duplicating its stored analysis. Custom local PGN import remains in Other collections. Historical review does not expose the PGN export button.
