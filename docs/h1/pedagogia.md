@@ -14,7 +14,7 @@
 
 A [base pedagógica](../../.harness/pedagogy.md) orientou o parecer. Analisar a própria decisão antes do motor segue a prática atribuída a Rafael Leitão. Comparar candidatos e a melhor resposta adversária usa o trabalho de Aagaard. Selecionar posições pela habilidade e graduar testes segue Dvoretsky e Yusupov. Woodpecker, de Tikkanen e Smith, repete um conjunto em ciclos. A [fila individual](../repetition.md) usa outra política. Faixas, relógios, duração e limites abaixo são hipóteses do produto. A documentação não estabelece uma dose ótima nem ganho de Elo.
 
-## Propostas para decisão do proprietário
+## Propostas aprovadas para especificação e pilotos controlados, sem implantação ampla
 
 ### P-A · Calcular melhor ou decidir com menos tempo?
 
