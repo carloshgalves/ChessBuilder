@@ -81,7 +81,7 @@ jobs:
         env:
           CHESSBUILDER_DATA_DIR: ${{ runner.temp }}/chessbuilder-e2e
       - name: H2 browser permission regression
-        run: node --test frontend/h2/lab.test.mjs
+        run: node --test frontend/h2/lab.guard.mjs
       - name: H1 acceptance (opt-in, isolated from regression)
         if: inputs.h2
         run: |

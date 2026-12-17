@@ -22,7 +22,7 @@ Se o lock da revisão não permitir npm ci, seguir o procedimento da CI com npm 
 | Comando na raiz | Finalidade |
 |---|---|
 | `python -m pytest -q` | Regressão padrão, incluindo instrumentação |
-| `node --test frontend/h2/lab.test.mjs` | Limites de métodos, origem e rotas |
+| `node --test frontend/h2/lab.guard.mjs` | Limites de métodos, origem e rotas |
 | `python -m pytest -q acceptance --tb=short` | E1–E7 específicos, um SQLite por teste |
 | `node frontend/h2/journey.mjs` | Importação, motor, revisão, treino, reinício, queda e história no Chromium |
 
