@@ -44,7 +44,7 @@ def migrate(path=None):
     with connect(path) as conn:
         conn.execute("PRAGMA journal_mode=WAL")
         version = conn.execute("PRAGMA user_version").fetchone()[0]
-        if version > 15:
+        if version > 16:
             raise RuntimeError("Database schema is newer than this application")
         if version == 0:
             conn.executescript("BEGIN IMMEDIATE;"+SCHEMA+"PRAGMA user_version=1; COMMIT;")
@@ -99,6 +99,20 @@ def migrate(path=None):
                   category TEXT NOT NULL, rating INTEGER NOT NULL, observed_at INTEGER NOT NULL,
                   PRIMARY KEY(account_id,category));
                 PRAGMA user_version=15; COMMIT;""")
+        if version < 16:
+            from chessbuilder.game_dates import game_date
+            import io
+            import chess.pgn
+            conn.execute("BEGIN IMMEDIATE")
+            conn.execute("ALTER TABLE games ADD COLUMN date_uncertain INTEGER NOT NULL DEFAULT 0")
+            # Prior importers supplied midnight when the source had no time.
+            # Keep both the stored value and PGN intact, including real UTC midnight.
+            for row in conn.execute("""SELECT id,played_at,pgn FROM games
+                    WHERE source!='historical' AND substr(played_at,12,8)='00:00:00'"""):
+                headers = chess.pgn.read_headers(io.StringIO(row["pgn"])) or {}
+                if game_date(headers) != row["played_at"]:
+                    conn.execute("UPDATE games SET date_uncertain=1 WHERE id=?", (row["id"],))
+            conn.execute("PRAGMA user_version=16")
         conn.execute("CREATE TABLE IF NOT EXISTS coach_preferences(id INTEGER PRIMARY KEY CHECK(id=1),payload TEXT NOT NULL)")
         conn.execute("CREATE TABLE IF NOT EXISTS training_quarantine(item_id INTEGER PRIMARY KEY REFERENCES training_items(id),reason TEXT NOT NULL)")
         conn.execute("CREATE TABLE IF NOT EXISTS training_mistakes(id INTEGER PRIMARY KEY,attempt_id INTEGER NOT NULL REFERENCES training_attempts(id),ply INTEGER NOT NULL,uci TEXT NOT NULL,san TEXT NOT NULL)")

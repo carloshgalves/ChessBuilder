@@ -3,6 +3,7 @@ import math
 import chess
 from fastapi import APIRouter,HTTPException,Query
 from fastapi.responses import PlainTextResponse
+from chessbuilder.game_dates import date_filters
 from chessbuilder.perspective import perspectives, seat_filter
 from chessbuilder.db import connect
 from chessbuilder.replay_timing import annotate_timing
@@ -61,7 +62,7 @@ def game_status_sql():
         "WHEN EXISTS(SELECT 1 FROM jobs j WHERE j.game_id=g.id AND j.status='failed') THEN 'failed' "
         "ELSE 'unanalysed' END")
 
-def filters(source=None,speed=None,color=None,result=None,opening=None,search=None,start=None,end=None,status=None,account_id=None):
+def filters(source=None,speed=None,color=None,result=None,opening=None,search=None,start=None,end=None,status=None,account_id=None,tz="UTC"):
     clauses=[];args=[]
     for column,value in (("source",source),("speed",speed),("result",result)):
         if column=="source" and value=="nonhistorical":clauses.append("g.source!='historical'")
@@ -72,17 +73,16 @@ def filters(source=None,speed=None,color=None,result=None,opening=None,search=No
         clauses.append("(g.opening LIKE ? OR g.eco LIKE ?)");args.extend(["%"+opening+"%"]*2)
     if search:
         clauses.append("(g.white LIKE ? OR g.black LIKE ?)");args.extend(["%"+search+"%"]*2)
-    if start: clauses.append("g.played_at>=?");args.append(start)
-    if end: clauses.append("substr(g.played_at,1,10)<=?");args.append(end)
+    date_filters(clauses,args,start,end,tz)
     if status: clauses.append(game_status_sql()+"=?");args.append(status)
     return (" WHERE "+" AND ".join(clauses) if clauses else ""),args
 
 @router.get("/games")
-def games(source:str|None=None,speed:str|None=None,color:str|None=None,result:str|None=None,opening:str|None=None,search:str|None=None,start:str|None=None,end:str|None=None,status:str|None=None,account_id:int|None=None,limit:int=Query(100,ge=1,le=500),offset:int=Query(0,ge=0)):
-    where,args=filters(source,speed,color,result,opening,search,start,end,status,account_id)
+def games(source:str|None=None,speed:str|None=None,color:str|None=None,result:str|None=None,opening:str|None=None,search:str|None=None,start:str|None=None,end:str|None=None,status:str|None=None,account_id:int|None=None,limit:int=Query(100,ge=1,le=500),offset:int=Query(0,ge=0),tz:str="UTC"):
+    where,args=filters(source,speed,color,result,opening,search,start,end,status,account_id,tz)
     with connect() as c:
         c.execute("BEGIN")
-        rows=c.execute("SELECT g.id,g.source,g.played_at,g.speed,g.white,g.black,g.white_rating,g.black_rating,g.result,g.player_color,g.opening,g.eco,"+game_status_sql()+" AS analysis_status FROM games g"+where+" ORDER BY g.played_at DESC,g.id DESC LIMIT ? OFFSET ?",(*args,limit,offset))
+        rows=c.execute("SELECT g.id,g.source,g.played_at,g.date_uncertain,g.speed,g.white,g.black,g.white_rating,g.black_rating,g.result,g.player_color,g.opening,g.eco,"+game_status_sql()+" AS analysis_status FROM games g"+where+" ORDER BY g.played_at DESC,g.id DESC LIMIT ? OFFSET ?",(*args,limit,offset))
         return perspectives(c,rows,account_id)
 
 def line(board,pv):
