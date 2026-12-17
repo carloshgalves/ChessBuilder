@@ -1,0 +1,20 @@
+{
+  "workflow": [".harness/README.md"],
+  "pedagogy": [".harness/pedagogy.md"],
+  "architecture": ["docs/architecture.md"],
+  "identity": ["docs/accounts.md"],
+  "review": ["docs/workspace.md"],
+  "engine": ["docs/search-policy.md"],
+  "tactics": ["docs/training.md", "docs/tactical-diagnostics.md"],
+  "coach": ["docs/coach.md"],
+  "curriculum": ["docs/coach-pedagogy.md"],
+  "retention": ["docs/repetition.md"],
+  "openings": ["docs/repertoire.md"],
+  "history": ["docs/history-setup.md", "docs/historical.md"],
+  "books": ["docs/books.md", "docs/diagrams.md"],
+  "endgames": ["docs/endgames.md"],
+  "competition": ["docs/tournaments.md"],
+  "goals": ["docs/training-goals.md"],
+  "bots": ["docs/bots.md", "docs/calibration.md"],
+  "audit": ["docs/auditoria-h0.md"]
+}
