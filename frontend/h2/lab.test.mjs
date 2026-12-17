@@ -1,0 +1,36 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { allowed } from './lab.mjs'
+
+const origin = 'http://127.0.0.1:1234'
+test('only local study, no arbitrary URLs, remote imports, administrative actions or file access', () => {
+  for (const path of [
+    '/',
+    '/assets/index.js',
+    '/piece-assets/cburnett/bP.svg',
+    '/api/games/1',
+    '/api/explorer/position?fen=x',
+  ])
+    assert(allowed(origin + path, 'GET', origin))
+  for (const path of [
+    '/api/import/pgn',
+    '/api/explore/position',
+    '/api/analysis/queue',
+    '/api/training/attempts/12/answer',
+  ])
+    assert(allowed(origin + path, 'POST', origin))
+  for (const url of [
+    'https://example.org',
+    'file:///etc/passwd',
+    'http://localhost:1234/',
+    'http://127.0.0.1:12345/',
+    origin + '/assets/../api/import/sync',
+    origin + '/api/books/import',
+    origin + '/api/events/Candidates1950/download',
+    origin + '/api/analysis/jobs/1/cancel',
+    origin + '/api/training/attempts/1/answer/x',
+  ]) {
+    for (const method of ['GET', 'POST', 'PUT', 'DELETE']) assert(!allowed(url, method, origin))
+  }
+  assert(!allowed(origin + '/api/games/1', 'DELETE', origin))
+})
