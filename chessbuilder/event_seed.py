@@ -40,7 +40,16 @@ def install(key,root=ROOT):
         return False
     meta=json.loads(manifest.read_text())
     if meta["key"]!=key or hashlib.sha256(seed.read_bytes()).hexdigest()!=meta["sha256"]:raise ValueError("Snapshot inválido: "+key)
-    if publication and publication["game_count"]>=meta["games"] and publication["source_hash"]==meta["sha256"]:return False
+    if publication and publication["game_count"]>=meta["games"] and publication["source_hash"]==meta["sha256"]:
+        if key in events.PHASES:
+            with connect() as c:
+                c.execute("BEGIN IMMEDIATE")
+                if events.published(c,e)==publication:
+                    _,summary=events.phase_view(e,events.get_rows(c,key))
+                    payload=json.dumps(summary,ensure_ascii=False)
+                    c.execute("UPDATE event_statistics SET payload=? WHERE event_key=? AND payload<>?",
+                              (payload,key,payload))
+        return False
     with tempfile.TemporaryDirectory(dir=db_path().parent) as td:
         path=Path(td)/"seed.sqlite3"
         with gzip.open(seed,"rb") as src,path.open("wb") as dst:shutil.copyfileobj(src,dst)

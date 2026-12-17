@@ -75,6 +75,29 @@ def tags(h):
     return (field(h,"Round"),field(h,"WhiteTeam"),field(h,"BlackTeam"),
             field(h,"WhiteFideId","WhiteFIDEId"),field(h,"BlackFideId","BlackFIDEId"))
 
+# Exact PGN Event values from this corpus. Site and Round can be shared.
+PHASES={
+    "Candidates1950":{
+        "main":("Torneio principal","Candidats Tournament"),
+        "playoff":("Desempate","Candidats Playoff 1pl"),
+    },
+}
+
+def phase_view(e, rows, phase=None):
+    definitions=PHASES[e["key"]]
+    groups={pid:[] for pid in definitions}
+    by_event={event:pid for pid,(_,event) in definitions.items()}
+    for game in rows:
+        pid=by_event.get(game["source_event"],"pending")
+        groups.setdefault(pid,[]).append(game)
+    phase=phase or "main"
+    if phase!="inventory" and phase not in groups:raise HTTPException(404,"Fase desconhecida nesta edição")
+    games=rows if phase=="inventory" else groups[phase]
+    phases=[dict(id=pid,label=definitions[pid][0] if pid in definitions else "Fase pendente",
+                 games=len(group),game_ids=[g["id"] for g in group]) for pid,group in groups.items()]
+    summary=summarize(e,[] if phase in ("pending","inventory") else games)
+    return games,dict(summary,phase=phase,phases=phases)
+
 def ingest(key,pgn,stop=None,facts_only=False):
     e=entry(key);accepted=rejected=0
     with connect() as c:
@@ -85,7 +108,7 @@ def ingest(key,pgn,stop=None,facts_only=False):
         if stop is not None and stop.is_set():raise InterruptedError("Provisionamento interrompido")
         h=game.headers
         if is_daily(control=h.get("TimeControl"),event=h.get("Event")):continue
-        if h.get("Result") not in ("1-0","0-1","1/2-1/2") or game.errors or field(h,"White") is None or field(h,"Black") is None:
+        if (score(h.get("Result")) is None and not (key in PHASES and h.get("Result")=="*")) or game.errors or field(h,"White") is None or field(h,"Black") is None:
             rejected+=1;continue
         try:
             identity=digest([game.board().fen(),h["White"].casefold(),h["Black"].casefold(),h["Result"],[m.uci() for m in game.mainline_moves()]])
@@ -116,7 +139,7 @@ def ingest(key,pgn,stop=None,facts_only=False):
 def get_rows(c,key):
     e=entry(key)
     rows=c.execute("""SELECT g.id,g.white,g.black,g.white_rating,g.black_rating,g.result,g.played_at,g.opening,
-      g.pgn,h.round AS historical_round,er.round_label,er.white_team,er.black_team,er.white_fide,er.black_fide,ef.white_country,ef.black_country,
+      g.pgn,h.event AS source_event,h.round AS historical_round,er.round_label,er.white_team,er.black_team,er.white_fide,er.black_fide,ef.white_country,ef.black_country,
       EXISTS(SELECT 1 FROM moves m WHERE m.game_id=g.id) AS playable
       FROM historical_corpora hc JOIN historical_entries h ON h.corpus_id=hc.id JOIN games g ON g.id=h.game_id
       LEFT JOIN event_records er ON er.event_key=? AND er.game_id=g.id
@@ -302,7 +325,12 @@ def publish(c,key,accepted,rejected,source_hash=None,warning=None):
     playable=sum(bool(g["playable"]) for g in rows)
     if not count or not playable:raise ValueError("Nenhuma partida com lances reproduzíveis")
     if playable<count:notes.append(f"{playable}/{count} partidas com lances reproduzíveis")
-    summary=reconcile_teams(summarize(e,rows),json.loads(official[0]) if e["format"]=="team" and official else [])
+    if key in PHASES:
+        _,summary=phase_view(e,rows)
+        if any(p["id"]=="pending" for p in summary["phases"]):notes.append("Partidas com fase pendente")
+        if any(score(g["result"]) is None for g in rows):notes.append("Resultado pendente")
+    else:
+        summary=reconcile_teams(summarize(e,rows),json.loads(official[0]) if e["format"]=="team" and official else [])
     c.execute("INSERT OR REPLACE INTO event_statistics VALUES(?,?,?)",(key,count,json.dumps(summary,ensure_ascii=False)))
     coverage="partial" if notes else "source"
     c.execute("INSERT OR REPLACE INTO event_publications VALUES(?,?,?,?,?,?)",(key,count,len(rounds),source_hash,coverage,PROVISION_VERSION))
@@ -328,7 +356,7 @@ def catalog():
         return result
 
 @router.get("/{key}")
-def detail(key:str):
+def detail(key:str,phase:str|None=None):
     e=entry(key)
     with connect() as c:
         initialize(c)
@@ -340,7 +368,12 @@ def detail(key:str):
         official=c.execute("SELECT payload FROM event_official WHERE event_key=?",(key,)).fetchone()
         stats=c.execute("SELECT payload FROM event_statistics WHERE event_key=? AND game_count=?",(key,len(rows))).fetchone()
         if not stats:raise HTTPException(409,"Estatísticas locais ainda não instaladas")
-        summary=json.loads(stats[0])
+        if key in PHASES:
+            # A legacy publication may have the right count and combined scores.
+            # Recount in the same read transaction, even on a warm cache.
+            rows,summary=phase_view(e,rows,phase)
+        elif phase is not None:raise HTTPException(404,"Fase desconhecida nesta edição")
+        else:summary=json.loads(stats[0])
     return dict(event=e,games=rows,**summary,official_loaded=bool(official),import_status=dict(state) if state else None,publication=p,expected_rounds=EXPECTED_ROUNDS.get(key))
 
 def prepare_roster(key):
