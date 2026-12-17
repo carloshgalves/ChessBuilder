@@ -76,3 +76,41 @@ def test_no_solution_or_owner_documents_in_brief(actor):
     assert set(data["sources"]) == {"task", "AGENTS.md", f".harness/roles/{actor}.md"}
     for leaked in ("Qh5", "Nf6", "Qxf7", "g6", "404", "30/11", "auditoria-h0"):
         assert leaked not in data["body"]
+
+
+def test_h3_rejects_partial_or_duplicated_run_and_regression():
+    import gate
+
+    rows = []
+    for line in (gate.ROOT / "acceptance/h2.tsv").read_text().splitlines():
+        status, scenario = line.split("\t")
+        criterion, task, *web = scenario.split(" | ")
+        row = dict(criterion=criterion, task=task, result=status)
+        if web:
+            row.update(epoch=int(web[0]), label=web[1])
+        rows.append(row)
+    assert len(gate.compare(rows, {r["criterion"] for r in rows})) == 23
+    assert not gate.compare(rows, set())
+    with pytest.raises(ValueError):
+        gate.compare(rows[:-1])
+    with pytest.raises(ValueError):
+        gate.compare(rows[:-1] + [rows[0]])
+    next(r for r in rows if r["result"] == "pass")["result"] = "fail"
+    assert len(gate.compare(rows, set())) == 1
+
+
+def test_h3_rejects_stale_build(tmp_path, monkeypatch):
+    import gate
+
+    monkeypatch.setattr(gate, "DIST", tmp_path)
+    monkeypatch.setattr(gate, "STAMP", tmp_path / ".revision.json")
+    monkeypatch.setattr(gate, "revision", lambda: "a" * 40)
+    (tmp_path / "index.html").write_text("build")
+    gate.STAMP.write_text(json.dumps(["a" * 40, gate.artifacts()]))
+    assert gate.verify() == "a" * 40
+    (tmp_path / "index.html").write_text("other")
+    with pytest.raises(ValueError):
+        gate.verify()
+    gate.STAMP.write_text(json.dumps(["b" * 40, gate.artifacts()]))
+    with pytest.raises(ValueError):
+        gate.verify()

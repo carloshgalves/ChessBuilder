@@ -26,9 +26,9 @@ Limite 24 ações. Relate o que tentou, expectativa, observação, impacto, pass
 e lacunas em até 240 palavras. Não leia o repositório nem peça outras ferramentas."""
 
 
-def preview(role, models):
+def preview(role, models, mobile=False):
     rev = subprocess.check_output(
-        ["git", "rev-parse", "HEAD"], cwd=ROOT, text=True
+        [sys.executable, ".harness/gate.py", "verify"], cwd=ROOT, text=True
     ).strip()
     task = dict(
         id="H2-" + role,
@@ -62,7 +62,7 @@ def preview(role, models):
     approval = fingerprint(
         [
             data["sha256"],
-            RULES,
+            RULES, mobile,
             *[hashlib.sha256(f.read_bytes()).hexdigest() for f in files],
         ]
     )
@@ -72,10 +72,11 @@ def preview(role, models):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("role", choices=GOALS)
+    parser.add_argument("--mobile", action="store_true")
     parser.add_argument("--run")
     args = parser.parse_args()
     models = json.loads(subprocess.check_output(["codex", "debug", "models"]))
-    plan, data, approval = preview(args.role, models)
+    plan, data, approval = preview(args.role, models, args.mobile)
     if not args.run:
         print(
             json.dumps(
@@ -90,7 +91,7 @@ def main():
     server = ROOT / "frontend/h2/interactive.mjs"
     config = dict(
         command=shutil.which("node"),
-        args=[str(server), args.role, str(out / "lab")],
+        args=[str(server), args.role, str(out / "lab"), "mobile" if args.mobile else "desktop"],
         env=dict(
             H2_PYTHON=sys.executable,
             CHESSBUILDER_STOCKFISH=os.environ.get("CHESSBUILDER_STOCKFISH")
@@ -181,6 +182,7 @@ def main():
         requested=plan["model"],
         effort=plan["effort"],
         approval=approval,
+        mobile=args.mobile,
         duration_ms=round((time.monotonic() - start) * 1000),
         revision=events[0]["revision"],
         journey="E1/E5",

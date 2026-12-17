@@ -3,10 +3,6 @@ on:
   pull_request:
   workflow_dispatch:
     inputs:
-      h2:
-        description: Run H1 acceptance separately (known failures return nonzero)
-        type: boolean
-        default: false
       runner:
         description: Runner for the combined verification
         type: choice
@@ -57,16 +53,12 @@ jobs:
         run: python -m chessbuilder.tactical_benchmark
       - name: Install frontend dependencies
         working-directory: frontend
-        run: npm install
+        run: npm ci
       - name: Frontend tests
         working-directory: frontend
         run: npm test
       - name: Frontend build
-        working-directory: frontend
-        run: npm run build
-      - name: Install Playwright
-        working-directory: frontend
-        run: npm install --no-save @playwright/test
+        run: python .harness/gate.py build
       - name: Install Chromium (Linux)
         if: runner.os == 'Linux'
         working-directory: frontend
@@ -77,15 +69,10 @@ jobs:
         run: npx playwright install chromium
       - name: Browser tests
         working-directory: frontend
-        run: npx playwright test
+        run: npx playwright test --output="${{ runner.temp }}/browser-results"
         env:
           CHESSBUILDER_DATA_DIR: ${{ runner.temp }}/chessbuilder-e2e
       - name: H2 browser permission regression
         run: node --test frontend/h2/lab.guard.mjs
-      - name: H1 acceptance (opt-in, isolated from regression)
-        if: inputs.h2
-        run: |
-          status=0
-          python -m pytest -q acceptance --tb=short || status=1
-          node frontend/h2/journey.mjs || status=1
-          exit "$status"
+      - name: H3 acceptance against H2
+        run: python .harness/gate.py run
