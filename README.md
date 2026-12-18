@@ -8,7 +8,7 @@ Plataforma local de análise e treinamento de xadrez baseada no histórico de pa
 
 [Jornadas e critérios H1](docs/h1.md) · [Verificação H2](docs/h2.md) · [Processo de engenharia](.harness/README.md) · [Estado e próxima etapa](.harness/state.md)
 
-## Como rodar (1 minuto)
+## Como rodar
 
 **Requisitos:** Python 3.11+, Node.js 22+ e, para analisar partidas, o [Stockfish](https://stockfishchess.org/) (`sudo apt install stockfish` no Debian/Ubuntu).
 
