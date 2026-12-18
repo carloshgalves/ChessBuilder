@@ -1,5 +1,6 @@
 from contextlib import asynccontextmanager
-from fastapi import FastAPI
+from fastapi import FastAPI, Depends
+from chessbuilder import competition
 from chessbuilder.db import connect, migrate
 
 @asynccontextmanager
@@ -31,7 +32,8 @@ async def lifespan(app):
         study.stop()
         book_batches.stop()
 
-app = FastAPI(title="Chess Builder", lifespan=lifespan)
+app = FastAPI(title="Chess Builder", lifespan=lifespan, dependencies=[Depends(competition.require_study_time)])
+app.include_router(competition.router)
 
 @app.get("/api/health")
 def health():

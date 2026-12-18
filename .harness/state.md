@@ -1,7 +1,5 @@
-# Estado operacional · H2 em revisão
+# Estado operacional · H3 em revisão
 
-H0 (#88), H0.1 (#89) e H1 (#90, fd25a73) integradas após aprovação do proprietário. Consultar a [matriz H1](../docs/h1.md) e seguir o link do critério. Políticas de produto na matriz. Desempenho experimental. P-A a P-C limitados a especificação e pilotos controlados.
+H0 a H2 integradas. A [H1](../docs/h1.md) define os critérios. A [H2](../docs/h2.md) é a baseline histórica. Para os lotes em revisão, consultar [H3](../docs/h3.md) e o domínio pertinente no índice. O gate exige revisão limpa e build próprio.
 
-[H2](../docs/h2.md) instrumenta e reproduz sem alterar o produto. [Operação e avaliação independente](../docs/h2/operacao.md). Verificar revisão, contratos e alterações de requisitos antes de reutilizar evidências. A árvore local de treino semanal continua fora do escopo.
-
-Aguardar aprovação explícita antes de iniciar H3. Integração não comprova aceite, qualidade nem encerramento de issue. Pedido vigente e decisões do proprietário delimitam o escopo.
+Preservar o trabalho local de treino semanal. Não executar migrações sobre dados reais. Aguardar autorização do proprietário para integrar H3 ou iniciar H4. P-A, P-B e P-C continuam limitados aos pilotos aprovados.

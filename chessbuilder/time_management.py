@@ -34,9 +34,9 @@ def summarize_time(rows):
     return report
 
 @router.get("/time-management")
-def time_management(source:str|None=None,speed:str|None=None,account_id:int|None=None,start:str|None=None,end:str|None=None,limit:int=Query(100,ge=1,le=200)):
-    where,args=dashboard_filters(source=source,speed=speed,account_id=account_id,start=start,end=end)
-    personal="g.player_color IS NOT NULL" if account_id is None else "EXISTS(SELECT 1 FROM game_accounts ga WHERE ga.game_id=g.id AND ga.account_id=? AND ga.player_color IS NOT NULL)"
+def time_management(source:str|None=None,speed:str|None=None,account_id:int|None=None,start:str|None=None,end:str|None=None,limit:int=Query(100,ge=1,le=200),color:str|None=None):
+    where,args=dashboard_filters(color=color,source=source,speed=speed,account_id=account_id,start=start,end=end)
+    personal="g.player_color IS NOT NULL AND (SELECT COUNT(*) FROM game_accounts ga WHERE ga.game_id=g.id)<=1" if account_id is None else "EXISTS(SELECT 1 FROM game_accounts ga WHERE ga.game_id=g.id AND ga.account_id=? AND ga.player_color IS NOT NULL)"
     clauses=where+" AND "+personal+" AND g.source!='historical'"
     params=[*args]+([account_id] if account_id is not None else [])
     rows=[];games_with_time=0

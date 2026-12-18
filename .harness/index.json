@@ -2,7 +2,7 @@
   "workflow": [".harness/README.md"],
   "pedagogy": [".harness/pedagogy.md"],
   "architecture": ["docs/architecture.md"],
-  "identity": ["docs/accounts.md"],
+  "identity": ["docs/h3/identity.md#L3-L10", "docs/accounts.md"],
   "review": ["docs/workspace.md"],
   "engine": ["docs/search-policy.md"],
   "tactics": ["docs/training.md", "docs/tactical-diagnostics.md"],

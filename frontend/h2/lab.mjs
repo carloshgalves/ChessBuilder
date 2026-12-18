@@ -17,7 +17,7 @@ export const pgn =
     .trimEnd()
 const zones = ['America/Sao_Paulo', 'UTC']
 const resources =
-  /^\/api\/(events(\/Candidates1950)?|historical\/catalog|explorer\/(position|themes)|auto-sync|health|profile|accounts|dashboard(\/revision)?|games(\/\d+(\/pgn)?)?|analysis\/jobs|training\/(items|attempts\/\d+|performance|session-items|difficulty)|sync\/status)$/
+  /^\/api\/(events(\/Candidates1950)?|historical\/catalog|explorer\/(position|themes)|auto-sync|competition|health|profile|accounts|dashboard(\/revision)?|games(\/\d+(\/pgn)?)?|analysis\/jobs|training\/(items|attempts\/\d+|performance|session-items|difficulty)|sync\/status)$/
 const writes =
   /^\/api\/(explore\/(position|evaluate)|import\/pgn|analysis\/(queue|preview)|training\/(tactics\/next|generate|items\/\d+\/start|attempts\/\d+\/(answer|hint|reveal|skip)))$/
 
@@ -42,7 +42,7 @@ export class Lab {
       task,
       journey,
       criterion,
-      revision: execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim(),
+      revision: execFileSync(process.env.H2_PYTHON || 'python', ['.harness/gate.py', 'verify'], { cwd: root, encoding: 'utf8' }).trim(),
     }
     this.start = performance.now()
     this.step = this.epoch = 0

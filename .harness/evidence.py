@@ -49,7 +49,7 @@ def collect(files):
                 record.update(
                     {
                         k: row[k]
-                        for k in ("step", "label", "ms", "elapsed_ms")
+                        for k in ("step", "epoch", "label", "ms", "elapsed_ms")
                         if k in row
                     }
                 )

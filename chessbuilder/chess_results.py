@@ -171,7 +171,7 @@ def standings(page, players):
         if p:
             p.update(rank=number(pick(row,"rk","rank"),True),points=number(pick(row,"pts","points")),performance=number(pick(row,"rp","rtgperf","performance"),True))
 
-def parse_detail(page, player):
+def parse_detail(page, player, *, require_id=False):
     labels = {}
     for table in page.tables:
         for row in table:
@@ -191,6 +191,10 @@ def parse_detail(page, player):
     initial = number(pick(labels,"ratinginternational","internationalrating"),True) or player["rating_international"]
     if not labels.get("startingrank") or number(labels["startingrank"]) != player["snr"] or not labels.get("name") or normalized(labels["name"]) != normalized(player["name"]):
         raise ValueError("Ficha individual não corresponde ao participante")
+    if require_id and (not player["fide_id"] or labels.get("fideid") != player["fide_id"]):
+        raise HTTPException(409,"Ficha de homônimo sem confirmação do ID FIDE. Atualize a lista e confira a seleção.")
+    if labels.get("fideid") and player["fide_id"] and labels["fideid"] != player["fide_id"]:
+        raise ValueError("FIDE ID divergente")
     played = [r for r in rounds if r["opponent_snr"] and r["color"] and r["result"] in ("1","0","½","0.5","1/2")]
     return {**player,"rating_international":initial,
         "rank":number(pick(labels,"rank","place"),True) or player["rank"],
@@ -211,6 +215,43 @@ def parse_fide_ratings(page):
 def schema(c):
     c.execute("CREATE TABLE IF NOT EXISTS cr_events(id INTEGER PRIMARY KEY, payload TEXT NOT NULL, selected INTEGER, fetched TEXT NOT NULL)")
     c.execute("CREATE TABLE IF NOT EXISTS cr_players(event_id INTEGER NOT NULL REFERENCES cr_events(id) ON DELETE CASCADE, snr INTEGER NOT NULL, payload TEXT NOT NULL, PRIMARY KEY(event_id,snr))")
+
+    c.execute("""CREATE TABLE IF NOT EXISTS cr_previous_cards(
+        event_id INTEGER NOT NULL REFERENCES cr_events(id),
+        fetched TEXT NOT NULL, payload TEXT NOT NULL, UNIQUE(event_id,payload))""")
+
+
+def unique_numbers(players):
+    by_id = {}
+    for player in players:
+        fid = player["fide_id"]
+        if fid:
+            by_id[fid] = player["snr"] if fid not in by_id else None
+    return {fid: snr for fid, snr in by_id.items() if snr is not None}
+
+
+def update_cards(c, previous, players):
+    """Remap a full roster atomically, including swapped opponent numbers."""
+    tid = previous["id"]
+    current = unique_numbers(players)
+    mapping = {old: current[fid] for fid, old in unique_numbers(previous["players"]).items()
+               if fid in current}
+    roster_by_number = {p["snr"]: p for p in players}
+    cards = c.execute("SELECT snr,payload FROM cr_players WHERE event_id=?", (tid,)).fetchall()
+    c.execute("DELETE FROM cr_players WHERE event_id=?", (tid,))
+    for old, raw in cards:
+        detail = json.loads(raw)
+        new = mapping.get(old)
+        c.execute("INSERT OR IGNORE INTO cr_previous_cards VALUES(?,?,?)", (tid, previous["fetched"], raw))
+        if not new or detail.get("fide_id") != roster_by_number[new]["fide_id"]:
+            continue
+        detail.update(snr=new, name=roster_by_number[new]["name"])
+        for rd in detail.get("rounds", []):
+            rd["opponent_snr"] = mapping.get(rd.get("opponent_snr"))
+        detail["cached_at"] = detail.get("cached_at", previous["fetched"])
+        c.execute("INSERT INTO cr_players VALUES(?,?,?)", (tid, new, json.dumps(detail,ensure_ascii=False)))
+    return mapping.get(previous["selected"])
+
 
 def get_event(c, tid):
     row = c.execute("SELECT * FROM cr_events WHERE id=?",(tid,)).fetchone()
@@ -249,21 +290,27 @@ def import_event(body:ImportEvent):
     event={"id":tid,"title":title,"url":event_url(tid),"players":players,"matches":matches}
     with connect() as c:
         schema(c)
-        c.execute("INSERT INTO cr_events VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload,selected=CASE WHEN excluded.selected IS NOT NULL THEN excluded.selected ELSE cr_events.selected END,fetched=excluded.fetched",
-            (tid,json.dumps(event,ensure_ascii=False),matches[0] if len(matches)==1 else None,datetime.now(timezone.utc).isoformat()))
-        c.execute("DELETE FROM cr_players WHERE event_id=?",(tid,))
-        saved=get_event(c,tid)
-        if saved["selected"] is not None and not any(p["snr"]==saved["selected"] for p in players):
-            c.execute("UPDATE cr_events SET selected=NULL WHERE id=?",(tid,))
+        c.execute("BEGIN IMMEDIATE")
+        selected=None
+        if c.execute("SELECT 1 FROM cr_events WHERE id=?",(tid,)).fetchone():
+            selected=update_cards(c,get_event(c,tid),players)
+        elif len(matches)==1 and matches[0] in unique_numbers(players).values():
+            selected=matches[0]
+        c.execute("INSERT INTO cr_events VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload,selected=excluded.selected,fetched=excluded.fetched",
+            (tid,json.dumps(event,ensure_ascii=False),selected,datetime.now(timezone.utc).isoformat()))
         return get_event(c,tid)
 
 class Selection(BaseModel):
+    fetched:str|None=None
     snr:int=Field(ge=1)
 
 @router.put("/events/{tid}/selection")
 def select_player(tid:int, body:Selection):
     with connect() as c:
-        schema(c); e=get_event(c,tid)
+        schema(c); c.execute("BEGIN IMMEDIATE")
+        e=get_event(c,tid)
+        if body.fetched and body.fetched != e["fetched"]:
+            raise HTTPException(409,"Lista alterada. Reabra o evento antes de confirmar.")
         if not any(p["snr"]==body.snr for p in e["players"]): raise HTTPException(404,"Jogador não encontrado")
         c.execute("UPDATE cr_events SET selected=? WHERE id=?",(body.snr,tid))
         return get_event(c,tid)
@@ -279,7 +326,10 @@ def player_detail(tid:int,snr:int,refresh:bool=False):
     try:
         with client() as h:
             page=get_page(h,event_url(tid,art=9,snr=snr))
-        detail=parse_detail(page,player)
+        homonym=any(p["snr"]!=snr and normalized(p["name"])==normalized(player["name"]) for p in e["players"])
+        if homonym and unique_numbers(e["players"]).get(player["fide_id"]) != snr:
+            raise HTTPException(409,"Homônimos sem ID FIDE único. Confira a lista antes de atualizar a ficha.")
+        detail=parse_detail(page,player,require_id=homonym)
         if player["fide_id"]:
             try:
                 with client() as h:
@@ -291,6 +341,11 @@ def player_detail(tid:int,snr:int,refresh:bool=False):
         raise HTTPException(502,"Ficha individual indisponível no Chess-Results; tente novamente.")
     with connect() as c:
         schema(c)
+        c.execute("BEGIN IMMEDIATE")
+        if get_event(c,tid)["fetched"] != e["fetched"]:
+            raise HTTPException(409,"Lista alterada. Reabra o evento.")
+        if cached:
+            c.execute("INSERT OR IGNORE INTO cr_previous_cards VALUES(?,?,?)",(tid,e["fetched"],cached[0]))
         c.execute("INSERT INTO cr_players VALUES(?,?,?) ON CONFLICT(event_id,snr) DO UPDATE SET payload=excluded.payload",(tid,snr,json.dumps(detail,ensure_ascii=False)))
     return detail
 
