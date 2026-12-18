@@ -132,9 +132,11 @@ def test_auto_manual_overlap(api,source):
 
 def test_competitive_identity_and_fair_play(api,monkeypatch):
     ids=["123456","654321"]
+    detail_id="123456"
     def page(client,url):
         if "art=9" in url:
-            return cr.Page("<table><tr><td>Name</td><td>Ana</td></tr><tr><td>Starting rank</td><td>1</td></tr></table>"
+            identity=f"<tr><td>Fide ID</td><td>{detail_id}</td></tr>" if detail_id else ""
+            return cr.Page(f"<table>{identity}<tr><td>Name</td><td>Ana</td></tr><tr><td>Starting rank</td><td>1</td></tr></table>"
                            "<table><tr><td>Rd.</td><td>SNo</td><td>Name</td><td>Res.</td></tr><tr><td>1</td><td>2</td><td>Ana</td><td>w ½</td></tr></table>")
         people="".join(f"<tr><td>{i}</td><td>Ana</td><td>{fid}</td></tr>" for i,fid in enumerate(ids,1))
         return cr.Page("<table><tr><td>No.</td><td>Name</td><td>FideID</td></tr>"+people+"</table>")
@@ -151,6 +153,9 @@ def test_competitive_identity_and_fair_play(api,monkeypatch):
     selection=dict(snr=1,fetched=event["fetched"])
     assert api.put(url+"/42/selection",json=selection).is_success
     assert api.get(url+"/42/players/1").json()["draws"]==1
+    for detail_id in ("654321",None):
+        assert api.get(url+"/42/players/1?refresh=true").status_code == 409
+        assert api.get(url+"/42/players/1").json()["fide_id"]=="123456"
     today=date.today().isoformat()
     info=dict(name="Aberto",start_date=today,end_date=today)
     tid=api.post("/api/tournaments",json={**info,"player":"Ana"}).json()["id"]
