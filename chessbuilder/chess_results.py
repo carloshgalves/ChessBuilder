@@ -171,7 +171,7 @@ def standings(page, players):
         if p:
             p.update(rank=number(pick(row,"rk","rank"),True),points=number(pick(row,"pts","points")),performance=number(pick(row,"rp","rtgperf","performance"),True))
 
-def parse_detail(page, player):
+def parse_detail(page, player, *, require_id=False):
     labels = {}
     for table in page.tables:
         for row in table:
@@ -191,6 +191,8 @@ def parse_detail(page, player):
     initial = number(pick(labels,"ratinginternational","internationalrating"),True) or player["rating_international"]
     if not labels.get("startingrank") or number(labels["startingrank"]) != player["snr"] or not labels.get("name") or normalized(labels["name"]) != normalized(player["name"]):
         raise ValueError("Ficha individual não corresponde ao participante")
+    if require_id and (not player["fide_id"] or labels.get("fideid") != player["fide_id"]):
+        raise HTTPException(409,"Ficha de homônimo sem confirmação do ID FIDE. Atualize a lista e confira a seleção.")
     if labels.get("fideid") and player["fide_id"] and labels["fideid"] != player["fide_id"]:
         raise ValueError("FIDE ID divergente")
     played = [r for r in rounds if r["opponent_snr"] and r["color"] and r["result"] in ("1","0","½","0.5","1/2")]
@@ -324,7 +326,10 @@ def player_detail(tid:int,snr:int,refresh:bool=False):
     try:
         with client() as h:
             page=get_page(h,event_url(tid,art=9,snr=snr))
-        detail=parse_detail(page,player)
+        homonym=any(p["snr"]!=snr and normalized(p["name"])==normalized(player["name"]) for p in e["players"])
+        if homonym and unique_numbers(e["players"]).get(player["fide_id"]) != snr:
+            raise HTTPException(409,"Homônimos sem ID FIDE único. Confira a lista antes de atualizar a ficha.")
+        detail=parse_detail(page,player,require_id=homonym)
         if player["fide_id"]:
             try:
                 with client() as h:
