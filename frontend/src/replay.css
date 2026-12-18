@@ -33,3 +33,5 @@
 @media(max-width:900px){.integrated-analysis .analysis-layout{grid-template-columns:1fr}.analysis-stage{max-width:min(100%,680px)}.focus-analysis .analysis-stage{max-width:min(100%,calc(100vh - 145px))}}
 
 .replay-move-values{display:flex;align-items:center;gap:5px;flex-wrap:wrap;justify-content:flex-end;min-width:0}.replay-elapsed{font-size:11px;color:var(--muted,#aab4c4);white-space:nowrap}.review-score-strip .overall-performance{font-size:1.35rem;font-variant-numeric:tabular-nums}.review-score-strip small{display:block;font-size:.72rem;opacity:.8}
+
+.replay-player-identity .replay-player-name{color:inherit;font-size:inherit}
