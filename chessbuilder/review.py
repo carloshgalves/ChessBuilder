@@ -21,7 +21,8 @@ def win_percent(score):
 
 def expected_score(score):
     wdl=score.get("wdl")
-    if wdl is None or len(wdl)!=3 or sum(wdl)<=0:
+    if (not isinstance(wdl,(tuple,list)) or len(wdl)!=3
+        or not all(isinstance(n,int) and n>=0 for n in wdl) or sum(wdl)<=0):
         return None
     return (wdl[0]+wdl[1]/2)/sum(wdl)
 
@@ -31,7 +32,7 @@ def metrics(payload):
     if before is None or after is None: return None
     loss=max(0,before-after)
     accuracy=100.0 if loss==0 else max(0,min(100,103.1668*math.exp(-0.04354*loss)-3.1669))
-    cp=max(0,best["cp"]-played["cp"]) if best.get("cp") is not None and played.get("cp") is not None else None
+    cp=max(0,best["cp"]-played["cp"]) if all(x.get("cp") is not None and x.get("mate") is None for x in (best,played)) else None
     e_before,e_after=expected_score(best),expected_score(played)
     expected_loss=max(0,e_before-e_after) if e_before is not None and e_after is not None else None
     return {"accuracy":accuracy,"win_loss":loss,"cp_loss":cp,"expected_score_loss":expected_loss,"classification":"blunder" if loss>=20 else "mistake" if loss>=10 else "inaccuracy" if loss>=5 else "good","before":before,"after":after}
@@ -39,11 +40,19 @@ def metrics(payload):
 def mean(values):
     return round(sum(values)/len(values),2) if values else None
 
-def summarize(analyses):
+def summarize(analyses,moves=None):
+    analyses=list(analyses)
     result={}
     for color in ("white","black"):
-        vals=[m for a in analyses if a["perspective"]==color and (m:=metrics(a)) is not None]
-        result[color]={"accuracy":mean([m["accuracy"] for m in vals]),"acpl":mean([m["cp_loss"] for m in vals if m["cp_loss"] is not None]),"expected_score_loss":mean([m["expected_score_loss"] for m in vals if m["expected_score_loss"] is not None]),"analysed":len(vals)}
+        sample=[a for a in analyses if a["perspective"]==color]
+        vals=[m for a in sample if (m:=metrics(a)) is not None]
+        total=sum(move["color"]==color for move in moves) if moves is not None else len(sample)
+        summary={"analysed":len(vals),"total":total}
+        for name,field in (("accuracy","accuracy"),("acpl","cp_loss"),("expected_score_loss","expected_score_loss")):
+            values=[m[field] for m in vals if m[field] is not None]
+            summary[name]=mean(values)
+            summary[name+"_n"]=len(values)
+        result[color]=summary
     return result
 
 JOB_ORDER="CASE WHEN "+complete_sql()+" THEN 0 ELSE 1 END, "+saved_sql()+" DESC, CASE json_extract(j.settings,'$.level') WHEN 'detailed' THEN 2 WHEN 'deep' THEN 1 ELSE 0 END DESC, CASE COALESCE(json_extract(j.settings,'$.search_policy'),'classic') WHEN 'classic' THEN 0 ELSE 1 END, j.id DESC"
@@ -119,6 +128,7 @@ def detail(game_id:int,job_id:int|None=None):
     board=chess.Board(game["initial_fen"])
     for move in moves:
         a=analyses.get(move["ply"])
+        if a and a.get("perspective")!=move["color"]:a=None
         move["phase"]=phase(board)
         move["analysis"]=a
         if a:
@@ -131,7 +141,7 @@ def detail(game_id:int,job_id:int|None=None):
         board.push_uci(move["uci"])
     from chessbuilder.historical_metadata import event_metadata
     metadata=event_metadata(None,game["pgn"],game["white"],game["black"],game["played_at"])
-    return {"game":{**{k:game[k] for k in game.keys() if k!="pgn"},"event":metadata["event"],"year":metadata["year"]},"moves":moves,"job":dict(job) if job else None,"available_jobs":available,"metrics":summarize(analyses.values()),"metric_version":METRIC_VERSION,"timing":timing,"coverage":{"saved":len(analyses),"total":len(moves),"status":"no_moves" if not moves else "complete" if len(analyses)==len(moves) else "partial" if analyses else "unanalysed"},"active_job":dict(active) if active else None,"latest_job":dict(latest) if latest else None}
+    return {"game":{**{k:game[k] for k in game.keys() if k!="pgn"},"event":metadata["event"],"year":metadata["year"]},"moves":moves,"job":dict(job) if job else None,"available_jobs":available,"metrics":summarize((m["analysis"] for m in moves if m["analysis"]),moves),"metric_version":METRIC_VERSION,"timing":timing,"coverage":{"saved":len(analyses),"total":len(moves),"status":"no_moves" if not moves else "complete" if len(analyses)==len(moves) else "partial" if analyses else "unanalysed"},"active_job":dict(active) if active else None,"latest_job":dict(latest) if latest else None}
 
 @router.get("/games/{game_id}/pgn",response_class=PlainTextResponse)
 def export(game_id:int):
