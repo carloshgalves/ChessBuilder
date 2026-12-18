@@ -94,6 +94,8 @@
 .workspace .review-heading>span{white-space:nowrap}
 .workspace .review-workspace .replay-stage{width:min(100%,clamp(260px,calc(100svh - 350px),680px))}
 .workspace .review-workspace .replay-stage>.board-row,.workspace .review-workspace .replay-stage>.replay-player-strip{max-width:100%}
+.workspace .review-workspace .analysis-eval{flex-basis:44px}
+.workspace .review-workspace .analysis-eval>span{white-space:nowrap}
 .review-workspace .replay-player-identity strong{display:flex;align-items:baseline;gap:4px;min-width:0}
 .review-workspace .replay-player-identity .replay-player-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .review-workspace .replay-player-identity strong small{flex:none}
