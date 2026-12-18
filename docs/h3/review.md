@@ -13,7 +13,7 @@ O desafio pessoal de P1 abre após 3.Qh5, com pretas a jogar. A tentativa ativa 
 Com dependências do projeto, Chromium do Playwright e Stockfish instalados, execute os comandos na raiz do projeto.
 
 ```sh
-npm --prefix frontend run build
+python .harness/gate.py build
 node frontend/h3/review.mjs
 python -m pytest -q tests/test_review.py tests/test_replay_timing.py tests/test_training.py
 ```
