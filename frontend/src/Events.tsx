@@ -145,14 +145,14 @@ export default function Events({kind,onCollection}:{kind:EventKind,onCollection:
    <header className="panel event-header">
     <div><small>{d.event.section==='women'?'Seção feminina':'Seção aberta'} · {d.event.year}</small>
      <h2>{d.event.label}</h2>
-     <p>{d.games.length} partidas{d.phase!=='pending'&&d.phase!=='inventory'&&<> · {d.players.length} jogadores</>}{d.event.format==='team'?' · '+d.teams.length+' equipes':''}</p>
+     <p>{d.games.length} {d.games.length===1?'partida':'partidas'}{d.phase!=='pending'&&d.phase!=='inventory'&&<> · {d.players.length} jogadores</>}{d.event.format==='team'?' · '+d.teams.length+' equipes':''}</p>
     </div>
     <div><a href={d.event.url} target="_blank" rel="noreferrer">Fonte das partidas</a>{d.event.results_url&&<p><a href={d.event.results_url} target="_blank" rel="noreferrer">Resultados oficiais</a></p>}</div>
    </header>
    {d.phases&&<div className="toolbar">
      <label>Fase<select aria-label="Fase" value={d.phase} onChange={e=>changePhase(e.target.value)}>
        <option value="inventory">Inventário da edição</option>
-       {d.phases.map(p=><option key={p.id} value={p.id}>{p.label} · {p.games} partidas</option>)}
+       {d.phases.map(p=><option key={p.id} value={p.id}>{p.label} · {p.games} {p.games===1?'partida':'partidas'}</option>)}
      </select></label>
      <span>Inventário da edição · {d.phases.reduce((total,p)=>total+p.games,0)} partidas</span>
      {d.phases.some(p=>p.id==='pending')&&<p role="status">Há partidas com fase pendente, excluídas da classificação.</p>}
