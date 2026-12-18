@@ -45,7 +45,7 @@ def install(key,root=ROOT):
             with connect() as c:
                 c.execute("BEGIN IMMEDIATE")
                 if events.published(c,e)==publication:
-                    _,summary=events.phase_view(e,events.get_rows(c,key))
+                    _,summary=events.phase_view(e,events.get_rows(c,key,source_only=True))
                     payload=json.dumps(summary,ensure_ascii=False)
                     c.execute("UPDATE event_statistics SET payload=? WHERE event_key=? AND payload<>?",
                               (payload,key,payload))
@@ -71,10 +71,14 @@ def install(key,root=ROOT):
                 JOIN seed_missing_moves gm ON gm.old_id=m.game_id
                 LEFT JOIN seed.positions sp ON sp.id=m.position_id LEFT JOIN main.positions p ON p.history_key=sp.history_key""")
             c.execute("INSERT OR IGNORE INTO main.historical_corpora(edition,provenance,expected_games) SELECT edition,provenance,expected_games FROM seed.historical_corpora")
-            c.execute("""INSERT OR IGNORE INTO main.historical_entries(corpus_id,game_id,event,round)
+            # The source can confirm phase metadata for a game already linked by a manual import.
+            c.execute("""INSERT INTO main.historical_entries(corpus_id,game_id,event,round)
               SELECT hc.id,gm.new_id,h.event,h.round FROM seed.historical_entries h JOIN seed.historical_corpora sc ON sc.id=h.corpus_id
               JOIN main.historical_corpora hc ON hc.edition=sc.edition AND hc.provenance=sc.provenance
-              JOIN seed_game_map gm ON gm.old_id=h.game_id""")
+              JOIN seed_game_map gm ON gm.old_id=h.game_id
+              WHERE 1 ON CONFLICT(corpus_id,game_id) DO UPDATE SET event=excluded.event,round=excluded.round
+              WHERE ? AND (historical_entries.event IS NOT excluded.event OR historical_entries.round IS NOT excluded.round)""",
+              (key in events.PHASES,))
             c.execute("""INSERT OR REPLACE INTO main.event_records
               SELECT e.event_key,gm.new_id,e.round_label,e.white_team,e.black_team,e.white_fide,e.black_fide FROM seed.event_records e JOIN seed_game_map gm ON gm.old_id=e.game_id WHERE e.event_key=?""",(key,))
             c.execute("""INSERT OR REPLACE INTO main.event_game_federations
@@ -83,7 +87,7 @@ def install(key,root=ROOT):
             c.execute("INSERT OR REPLACE INTO main.event_official SELECT * FROM seed.event_official WHERE event_key=?",(key,))
             count=events.local_count(c,e)
             if count<meta["games"]:raise ValueError("Acervo local incompleto após instalação")
-            playable=sum(bool(g["playable"]) for g in events.get_rows(c,key))
+            playable=sum(bool(g["playable"]) for g in events.get_rows(c,key,source_only=key in events.PHASES))
             if playable<meta.get("playable",1):raise ValueError("Faltam lances após instalação do snapshot")
             coverage=events.publish(c,key,count,meta["rejected"],meta["sha256"])
             if coverage=="incomplete":raise ValueError("Snapshot não cobre as rodadas esperadas")

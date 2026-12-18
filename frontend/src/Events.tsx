@@ -1,7 +1,7 @@
 import {useEffect,useMemo,useState} from 'react'
 import {api} from './api'
 import './events.css'
-type Edition={key:string,kind:string,label:string,year:number,url:string,section:string,format:string,boards:number|null,results_url?:string,imported?:number,available?:boolean}
+type Edition={key:string,kind:string,label:string,year:number,url:string,section:string,format:string,boards:number|null,results_url?:string,imported?:number,preparing_count?:number,available?:boolean}
 type Stats={games:number,points:number,wins:number,draws:number,losses:number,performance:number|null,performance_games:number,rated_games:number,rating_delta_k1:number|null,average_rating:number|null}
 type Player=Stats&{id:string,name:string,team:string|null,country?:string|null}
 type Team=Stats&{official?:{rank:number,name:string,federation:string,matches:number|null,match_points:number|null,board_points:number|null,tie_break:number|null,wins:number|null,draws:number|null,losses:number|null},name:string,matches:number,complete_matches:number,match_points:number,match_wins:number,match_draws:number,match_losses:number}
@@ -80,7 +80,7 @@ export default function Events({kind,onCollection}:{kind:EventKind,onCollection:
  const [participant,setParticipant]=useState(params.get('participant')||'')
  const selectedEntry=catalog.find(e=>e.kind===kind&&e.key===selected)
  const available=!!selectedEntry?.available
- useEffect(()=>{if(!selected||!available){setD(undefined);setBusy(false);return}let live=true;setD(undefined);setError('');setBusy(true);api<Detail>('/events/'+selected+(phase?'?phase='+encodeURIComponent(phase):'')).then(x=>{if(live){setD(x);if(participant)setPlayer(x.players.find(p=>p.id===participant))}}).catch(()=>{if(live)setError('Não foi possível abrir esta edição.')}).finally(()=>{if(live)setBusy(false)});return()=>{live=false}},[selected,available,selectedEntry?.imported,phase])
+ useEffect(()=>{if(!selected||!available){setD(undefined);setBusy(false);return}let live=true;setD(undefined);setError('');setBusy(true);api<Detail>('/events/'+selected+(phase?'?phase='+encodeURIComponent(phase):'')).then(x=>{if(live){setD(x);if(participant)setPlayer(x.players.find(p=>p.id===participant))}}).catch(()=>{if(live)setError('Não foi possível abrir esta edição.')}).finally(()=>{if(live)setBusy(false)});return()=>{live=false}},[selected,available,selectedEntry?.imported,selectedEntry?.preparing_count,phase])
  function changePhase(value:string){
    setPhase(value);setPair([]);setRound('');setTab('overview');setMatch(undefined);setPlayer(undefined);setParticipant('')
  }
@@ -154,7 +154,7 @@ export default function Events({kind,onCollection}:{kind:EventKind,onCollection:
        <option value="inventory">Inventário da edição</option>
        {d.phases.map(p=><option key={p.id} value={p.id}>{p.label} · {p.games} partidas</option>)}
      </select></label>
-     <span>Inventário da edição · {d.publication?.game_count} partidas</span>
+     <span>Inventário da edição · {d.phases.reduce((total,p)=>total+p.games,0)} partidas</span>
      {d.phases.some(p=>p.id==='pending')&&<p role="status">Há partidas com fase pendente, excluídas da classificação.</p>}
    </div>}
    {d.phase==='pending'||d.phase==='inventory'?<GameList games={d.games} search={returnSearch}/>:<>
