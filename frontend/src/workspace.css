@@ -88,3 +88,29 @@
 .workspace main .section-nav{display:flex;flex-wrap:wrap;gap:4px 20px;border-bottom:1px solid var(--line);margin-bottom:20px}
 .section-nav a{padding:10px 2px;text-decoration:none;color:var(--muted)}
 .section-nav a[aria-current=page]{box-shadow:inset 0 -2px var(--accent);color:var(--ink);font-weight:650}
+
+.workspace .review-heading{display:flex;align-items:center;gap:10px;margin-bottom:8px;min-width:0}
+.workspace .review-heading h1{flex:1;min-width:0;margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.workspace .review-heading>span{white-space:nowrap}
+.workspace .review-workspace .replay-stage{width:min(100%,clamp(260px,calc(100svh - 350px),680px))}
+.workspace .review-workspace .replay-stage>.board-row,.workspace .review-workspace .replay-stage>.replay-player-strip{max-width:100%}
+.workspace .review-workspace .analysis-eval{flex-basis:44px}
+.workspace .review-workspace .analysis-eval>span{white-space:nowrap}
+.review-workspace .replay-player-identity strong{display:flex;align-items:baseline;gap:4px;min-width:0}
+.review-workspace .replay-player-identity .replay-player-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.review-workspace .replay-player-identity strong small{flex:none}
+.review-workspace .replay-player-identity>div{display:block}
+.review-workspace .replay-player-identity span{display:block}
+.workspace .review-workspace .replay-player-identity .replay-player-name{font-size:inherit;color:inherit}
+.workspace .review-workspace .replay-controls{justify-content:flex-start;align-items:center;flex-wrap:nowrap;margin:4px 0 8px}
+.workspace .review-workspace .replay-controls button{min-width:40px;min-height:40px}
+.review-position{display:flex;flex-wrap:wrap;gap:2px 8px;justify-content:flex-end;margin-inline-start:auto;font-size:13px;text-align:end}
+.review-position span{white-space:nowrap}
+.review-workspace .review-actions{padding:8px}
+.review-workspace .review-side>.replay-meta,.review-workspace .review-side>p{margin-inline:8px}
+@media(max-width:760px){
+ .workspace .review-heading h1{font-size:18px}
+ .workspace .review-workspace .review-grid{grid-template-columns:minmax(0,1fr)}
+}
+
+.workspace .personal-puzzle .puzzle-board .analysis-board-row{max-width:min(100%,clamp(280px,calc(100svh - 360px),680px))}
