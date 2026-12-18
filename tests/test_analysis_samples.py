@@ -120,3 +120,62 @@ def test_shared_site_unknown_duplicate_and_other_edition(client,monkeypatch):
     pending=client.get(URL+"?phase=pending").json()
     assert len(pending["games"])==1 and not pending["players"]
     assert len(client.get("/api/events/parallel").json()["games"])==1
+
+
+def test_manual_import_stays_pending_in_published_phase_inventory(client):
+    assert event_seed.install(KEY)
+    before = client.get(URL).json()
+    pgn = ('[Event "Sem prova"]\n[Site "Budapest"]\n[Date "1950.??.??"]\n'
+           '[Round "10"]\n[White "A"]\n[Black "B"]\n[Result "*"]\n\n1. e4 e5 *\n\n')
+    body = {"edition": KEY, "provenance": before["event"]["url"], "pgn": pgn + pgn}
+    result = client.post("/api/historical/import", json=body).json()
+    assert (result["added"], result["duplicates"]) == (1, 1)
+    inventory = client.get(URL, params={"phase": "inventory"})
+    assert inventory.status_code == 200, inventory.text
+    assert len(inventory.json()["games"]) == 105
+    pending = client.get(URL, params={"phase": "pending"}).json()
+    assert [(g["white"], g["black"], g["result"]) for g in pending["games"]] == [("A", "B", "*")]
+    assert pending["players"] == pending["matches"] == []
+
+    # A copied phase label and a completed result do not prove source membership.
+    copied = pgn.replace("Sem prova", "Candidats Tournament").replace('"10"', '"2"').replace("*", "1-0")
+    assert client.post("/api/historical/import", json={**body, "pgn": copied}).json()["added"] == 1
+    assert client.post("/api/historical/import", json={**body, "edition": "Other1950"}).json()["added"] == 1
+    assert not event_seed.install(KEY)
+    with db.connect() as conn:
+        # An installation on the previous version could have republished the full count.
+        conn.execute("UPDATE event_publications SET game_count=106 WHERE event_key=?", (KEY,))
+        conn.execute("UPDATE event_statistics SET game_count=106 WHERE event_key=?", (KEY,))
+    assert event_seed.install(KEY)
+    inventory = client.get(URL, params={"phase": "inventory"}).json()
+    assert len(inventory["games"]) == 106
+    assert inventory["publication"] == before["publication"]
+    assert {p["id"]: p["games"] for p in inventory["phases"]} == {"main": 90, "playoff": 14, "pending": 2}
+    assert inventory["players"] == inventory["teams"] == inventory["matches"] == []
+    pending = client.get(URL, params={"phase": "pending"}).json()
+    assert [(g["round_label"], g["result"]) for g in pending["games"]] == [("2", "1-0"), ("10", "*")]
+    assert client.get(URL).json()["players"] == before["players"]
+    assert len(client.get(URL, params={"phase": "playoff"}).json()["games"]) == 14
+    with db.connect() as conn:
+        conn.execute("DELETE FROM event_records WHERE event_key=? AND game_id=?", (KEY, before["games"][0]["id"]))
+    assert client.get(URL).status_code == 409
+
+
+def test_seed_phase_tags_take_precedence_over_prior_manual_duplicate(client, tmp_path, monkeypatch):
+    with monkeypatch.context() as alternate:
+        alternate.setenv("CHESSBUILDER_DATA_DIR", str(tmp_path / "source"))
+        db.migrate()
+        assert event_seed.install(KEY)
+        with db.connect() as conn:
+            game = conn.execute("""SELECT g.pgn, h.round FROM historical_entries h JOIN games g ON g.id=h.game_id
+                WHERE h.event='Candidats Tournament' ORDER BY g.id LIMIT 1""").fetchone()
+    manual = game["pgn"].replace("Candidats Tournament", "Candidats Playoff 1pl")
+    body = {"edition": KEY, "provenance": events.CATALOG[KEY]["url"], "pgn": manual}
+    assert client.post("/api/historical/import", json=body).json()["added"] == 1
+    assert event_seed.install(KEY)
+    main = client.get(URL).json()
+    assert len(main["games"]) == 90
+    assert len(client.get(URL, params={"phase": "playoff"}).json()["games"]) == 14
+    assert next(g for g in main["games"] if g["id"] == 1)["round_label"] == game["round"]
+    with db.connect() as conn:
+        assert conn.execute("SELECT pgn FROM games WHERE id=1").fetchone()[0] == manual.strip()
