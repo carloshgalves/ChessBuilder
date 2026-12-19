@@ -141,6 +141,7 @@ class CalendarEntry(BaseModel):
     venue:str=Field(default="",max_length=200)
     url:str=Field(default="",max_length=1000)
     notes:str=Field(default="",max_length=2000)
+    resolve_dates:Literal["align","unlink"]|None=Field(default=None,exclude=True)
     tournament_id:int|None=Field(default=None,ge=1)
     event_id:int|None=Field(default=None,ge=1)
     @model_validator(mode="after")
@@ -159,7 +160,20 @@ def calendar():
 def write_calendar(body,cid=None):
     values=body.model_dump(mode="json")
     with connect() as c:
+        c.execute("BEGIN IMMEDIATE")
         schema(c)
+        if cid is not None:
+            old=c.execute("""SELECT a.tournament_id,a.start_date,a.end_date,t.start_date AS first,t.end_date AS last
+                FROM competitive_calendar a LEFT JOIN tournaments t ON t.id=a.tournament_id WHERE a.id=?""",(cid,)).fetchone()
+            if old and old["tournament_id"] and (old["start_date"],old["end_date"])!=(old["first"],old["last"]):
+                if body.resolve_dates=="unlink" and not body.tournament_id and not body.event_id:
+                    values.update(start_date=old["start_date"],end_date=old["end_date"])
+                elif body.resolve_dates!="align" or body.tournament_id!=old["tournament_id"]:
+                    raise HTTPException(409,"Confirme se deseja alinhar as datas ou desvincular o torneio.")
+        if body.tournament_id:
+            origin=c.execute("SELECT start_date,end_date FROM tournaments WHERE id=?",(body.tournament_id,)).fetchone()
+            if not origin:raise HTTPException(409,"Torneio inexistente")
+            values.update(dict(origin))
         try:
             if cid is None:
                 cid=c.execute("INSERT INTO competitive_calendar("+",".join(values)+") VALUES("+",".join("?" for _ in values)+")",tuple(values.values())).lastrowid

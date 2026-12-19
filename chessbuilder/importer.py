@@ -16,18 +16,12 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 from chessbuilder.account_ratings import sync_account_ratings
 from chessbuilder.db import connect
+from chessbuilder.game_dates import game_date
 
 router=APIRouter(prefix="/api")
 HEADERS={"User-Agent":"ChessBuilder/0.1 (local chess analysis)"}
 def iso(timestamp):
     return datetime.fromtimestamp(timestamp,tz=timezone.utc).isoformat() if timestamp is not None else None
-
-def game_date(headers):
-    value=headers.get("UTCDate",headers.get("Date",""))
-    try:
-        return datetime.strptime(value+" "+headers.get("UTCTime","00:00:00"),"%Y.%m.%d %H:%M:%S").replace(tzinfo=timezone.utc).isoformat()
-    except ValueError:
-        return None
 
 def integer(value):
     try:

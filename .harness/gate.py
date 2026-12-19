@@ -14,7 +14,7 @@ from evidence import collect
 ROOT = Path(__file__).resolve().parents[1]
 DIST = ROOT / "frontend/dist"
 STAMP = DIST / ".revision.json"
-FIXED = {"A1", "A2", "C3"}
+FIXED = {"A1", "A2", "C3", "B1", "B2", "C1", "C2"}
 
 
 def revision():

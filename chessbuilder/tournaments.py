@@ -47,10 +47,17 @@ def create(body:Tournament):
 @router.put("/{tid}")
 def update(tid:int,body:Tournament):
     with connect() as c:
-        c.execute("BEGIN IMMEDIATE");get(c,tid)
+        c.execute("BEGIN IMMEDIATE");old=get(c,tid)
         max_round=c.execute("SELECT MAX(round) FROM tournament_rounds WHERE tournament_id=?",(tid,)).fetchone()[0] or 0
         if max_round>body.rounds:raise HTTPException(409,"Já há rodadas registradas além do novo limite")
         c.execute("UPDATE tournaments SET name=?,start_date=?,end_date=?,minutes=?,increment=?,rounds=?,goal=?,player=?,initial_rating=?,final_rating=?,notes=? WHERE id=?",(*values(body),tid))
+        if c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='competitive_calendar'").fetchone():
+            linked=c.execute("SELECT * FROM competitive_calendar WHERE tournament_id=?",(tid,)).fetchone()
+            if linked:
+                if any(linked[k]!=old[k] for k in ("start_date","end_date")):
+                    raise HTTPException(409,"Datas divergentes. Confirme o vínculo no calendário antes de editar.")
+                c.execute("UPDATE competitive_calendar SET start_date=?,end_date=? WHERE tournament_id=?",
+                          (body.start_date.isoformat(),body.end_date.isoformat(),tid))
         return get(c,tid)
 
 @router.get("/{tid}")

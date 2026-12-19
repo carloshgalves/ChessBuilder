@@ -17,6 +17,7 @@ from pydantic import BaseModel, Field, model_validator
 from chessbuilder.perspective import seat_filter
 from chessbuilder.db import connect
 from chessbuilder.competition import require_unlocked
+from chessbuilder.game_dates import date_filters
 from chessbuilder.importer import context_key,restore_empty_games
 from chessbuilder.integrity import saved_sql,total_sql,complete_sql,saved_plies,saved_ply,first_missing,reconcile_jobs
 
@@ -228,6 +229,7 @@ class Worker:
                 with connect() as c: c.execute("UPDATE jobs SET status='queued' WHERE id=? AND status='running'",(job["id"],))
 
 class Scope(BaseModel):
+    tz:str="UTC"
     color:Literal["white","black"]|None=None
     account_id:int|None=Field(default=None,ge=1)
     source:str|None=Field(default=None,max_length=32)
@@ -252,10 +254,7 @@ def scope_where(body,alias="g"):
         value=getattr(body,key)
         if value is not None:
             clauses.append(f"{alias}.{key}=?");args.append(value)
-    if body.start:
-        clauses.append(f"{alias}.played_at>=?");args.append(body.start.isoformat())
-    if body.end:
-        clauses.append(f"substr({alias}.played_at,1,10)<=?");args.append(body.end.isoformat())
+    date_filters(clauses,args,body.start and body.start.isoformat(),body.end and body.end.isoformat(),body.tz)
     return clauses,args
 
 def selection(c,body,settings):
@@ -283,7 +282,7 @@ def selection(c,body,settings):
       WHEN j.status IN ('paused','failed','cancelled','done') AND NOT ? THEN 'interrupted_disabled'
       ELSE 'eligible' END"""
     params=[int(body.skip_completed and body.game_id is None),depth,body.multipv,body.search_policy,int(body.level=="quick" and body.auto_deepen),int(body.include_interrupted),settings,*args]
-    cte="WITH candidates AS (SELECT g.id,g.white,g.black,g.played_at,g.speed,g.source,j.id AS job_id,j.status AS job_status,"+reason+""" AS reason,
+    cte="WITH candidates AS (SELECT g.id,g.white,g.black,g.played_at,g.date_uncertain,g.speed,g.source,j.id AS job_id,j.status AS job_status,"+reason+""" AS reason,
        EXISTS(SELECT 1 FROM jobs old WHERE old.game_id=g.id AND old.status IN ('paused','failed','cancelled') AND old.settings!=?) AS other_interrupted,
        EXISTS(SELECT 1 FROM jobs old WHERE old.game_id=g.id AND old.status='done') AS prior_completed
        FROM games g LEFT JOIN jobs j ON j.game_id=g.id AND j.settings=? WHERE """+where+") "
@@ -300,7 +299,7 @@ def selection_summary(matched,count,rows,counts):
             "remaining":max(0,count-len(rows)),"excluded":{k:v for k,v in counts.items() if k!="eligible"},
             "upgrades":sum(r["job_id"] is None and r["prior_completed"] for r in rows),
             "other_interrupted":sum(r["job_id"] is None and r["other_interrupted"] for r in rows),
-            "sample":[{k:r[k] for k in ("id","white","black","played_at","speed","source","job_status")} for r in rows[:10]]}
+            "sample":[{k:r[k] for k in ("id","white","black","played_at","date_uncertain","speed","source","job_status")} for r in rows[:10]]}
 
 @router.post("/analysis/preview")
 def preview(body:QueueRequest):
@@ -354,7 +353,7 @@ def jobs(status:Literal["queued","running","paused","done","failed","cancelled"]
     with connect() as c:
         c.execute("BEGIN")
         total=c.execute("SELECT COUNT(*)"+join+where,args).fetchone()[0]
-        rows=c.execute("SELECT j.*,g.white,g.black,g.account_id,g.source,g.speed,g.played_at,"+total_sql()+" AS total_plies,"+saved_sql()+" AS saved_plies"+join+where+
+        rows=c.execute("SELECT j.*,g.white,g.black,g.account_id,g.source,g.speed,g.played_at,g.date_uncertain,"+total_sql()+" AS total_plies,"+saved_sql()+" AS saved_plies"+join+where+
             " ORDER BY CASE j.status WHEN 'running' THEN 0 WHEN 'queued' THEN 1 WHEN 'paused' THEN 2 WHEN 'failed' THEN 3 ELSE 4 END,j.priority DESC,g.played_at DESC,j.id DESC LIMIT ? OFFSET ?",(*args,limit,offset)).fetchall()
         counts={r[0]:r[1] for r in c.execute("SELECT status,COUNT(*) FROM jobs GROUP BY status")}
         return {"engine_available":bool(executable()),"engine_path":executable(),"worker":dict(worker_health),"temperatures_c":temperatures(),"counts":counts,"total":total,"offset":offset,"limit":limit,"jobs":[dict(r,account_id=account_id) if account_id is not None else dict(r) for r in rows]}
