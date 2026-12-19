@@ -38,9 +38,9 @@ test('as estatísticas da conta atualizam ao voltar à aba', async ({page})=>{
  games=1
  await page.getByRole('button',{name:'Chess.com',exact:true}).click()
  const rapid=page.getByRole('row').filter({hasText:'Rápido'})
- await expect(rapid.getByRole('cell').nth(2)).toHaveText('1')
+ await expect(rapid.getByRole('cell').nth(2)).toHaveAccessibleName('1')
 
  games=2
  await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')))
- await expect(rapid.getByRole('cell').nth(2)).toHaveText('2')
+ await expect(rapid.getByRole('cell').nth(2)).toHaveAccessibleName('2')
 })

@@ -67,3 +67,33 @@ test('profile tables keep information and empty states accessible at 390px',asyn
  await page.getByRole('button',{name:'Chess.com',exact:true}).tap()
  await expect(page.getByText('Nenhuma conta importada.')).toBeVisible()
 })
+
+test('library separates pending, failure and empty states and retries', async ({page}) => {
+ let releaseRequest!: () => void
+ const pending = new Promise<void>(resolve => { releaseRequest = resolve })
+ let requests = 0
+ const detail = 'Biblioteca temporariamente indisponível.'
+ await page.route('**/api/games?*', async route => {
+  requests++
+  if(requests === 1){
+   await pending
+   await route.fulfill({status:503,json:{detail}})
+   return
+  }
+  await route.fulfill({json:[]})
+ })
+ await page.goto('/?page=library')
+ const empty = page.getByText('Nenhuma partida encontrada.', {exact:true})
+ try{
+  await expect(page.getByRole('status')).toHaveText('Carregando partidas…')
+  await expect(empty).toHaveCount(0)
+ }finally{
+  releaseRequest()
+ }
+ await expect(page.getByRole('alert')).toHaveText(detail)
+ await expect(empty).toHaveCount(0)
+ await page.getByRole('button',{name:'Tentar novamente'}).tap()
+ await expect(empty).toBeVisible()
+ await expect(page.getByRole('alert')).toHaveCount(0)
+ expect(requests).toBe(2)
+})
