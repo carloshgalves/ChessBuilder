@@ -13,3 +13,10 @@ Valores reconciliados com os registros locais das sessões e a saída do CLI. O 
 | H4.3 · Derrota até o treino | Usuário simulado | Terra 6.1 · medium | 2 | 647.975 | 26.395 | 2.187 | 0 | 12.029 → 37.066 | Nova sessão após ampliar o instrumento |
 | H4 · Rótulos das capturas | Desenvolvedor | Luna 6 · low | 1 | 0 | 12.299 | 18 | 0 | 12.299 → 12.299 | Resposta recusada pelo esquema |
 | H4 · Rótulos das capturas | Desenvolvedor | Luna 6 · low | 2 | 10.112 | 2.185 | 33 | 0 | 12.297 → 12.297 | O pacote pede o campo result explicitamente |
+| H4.2 · Treino pessoal e lance modelo | Desenvolvedor | Sol 6.2 · medium | 1 | 1.213.546 | 55.869 | 7.880 | 0 | 14.750 → 65.563 | 4 releituras reconhecidas pelo instrumento |
+| H4.3 · Associação e retomada de treino | QA | Sol 6.2 · medium | 1 | 955.539 | 55.575 | 1.840 | 0 | 13.449 → 64.716 | O achado sobre geração acionou correção e novo teste |
+| H4.3 · Revelação da partida modelo | UX | Terra 6.1 · medium | 1 | 195.757 | 15.426 | 1.338 | 0 | 12.190 → 26.145 | Nenhum |
+| H4.3 · Geração a partir do vazio | QA | Sol 6.2 · medium | 2 | 1.080.915 | 48.894 | 2.240 | 0 | 13.454 → 58.020 | Sessão independente após a ação direta |
+| H3 → H4 · Integração e consolidação | Orquestrador | Sol 6.2 | 1 | 31.284.944 | 206.986 | 53.136 | 0 | 18.322 → 213.238 | Corte reconciliado durante o fechamento, com 7 releituras reconhecidas |
+
+O corte do orquestrador agrega a sessão de integração e consolidação inteira até a coleta. As linhas dos especialistas vêm de sessões separadas. Os totais acumulam entradas por chamada, inclusive contexto reutilizado. Os registros privados guardam os detalhes das tentativas de verificação, com falha de asserção de tabela na primeira CI da #97, correção do seletor de nome acessível e repetição da suíte.
