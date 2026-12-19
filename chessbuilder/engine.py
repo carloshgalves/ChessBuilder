@@ -14,7 +14,9 @@ import chess
 import chess.engine
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field, model_validator
+from chessbuilder.perspective import seat_filter
 from chessbuilder.db import connect
+from chessbuilder.competition import require_unlocked
 from chessbuilder.importer import context_key,restore_empty_games
 from chessbuilder.integrity import saved_sql,total_sql,complete_sql,saved_plies,saved_ply,first_missing,reconcile_jobs
 
@@ -226,6 +228,7 @@ class Worker:
                 with connect() as c: c.execute("UPDATE jobs SET status='queued' WHERE id=? AND status='running'",(job["id"],))
 
 class Scope(BaseModel):
+    color:Literal["white","black"]|None=None
     account_id:int|None=Field(default=None,ge=1)
     source:str|None=Field(default=None,max_length=32)
     speed:str|None=Field(default=None,max_length=32)
@@ -244,11 +247,11 @@ class QueueRequest(Settings,Scope):
     skip_completed:bool=True
 
 def scope_where(body,alias="g"):
-    clauses=[];args=[]
-    for key in ("account_id","source","speed"):
+    clauses,args=seat_filter(body.account_id,body.color,alias)
+    for key in ("source","speed"):
         value=getattr(body,key)
         if value is not None:
-            clauses.append(f"EXISTS(SELECT 1 FROM game_accounts ga WHERE ga.game_id={alias}.id AND ga.account_id=?)" if key=="account_id" else f"{alias}.{key}=?");args.append(value)
+            clauses.append(f"{alias}.{key}=?");args.append(value)
     if body.start:
         clauses.append(f"{alias}.played_at>=?");args.append(body.start.isoformat())
     if body.end:
@@ -343,8 +346,8 @@ def bulk_control(body:BulkRequest):
 
 @router.get("/analysis/jobs")
 def jobs(status:Literal["queued","running","paused","done","failed","cancelled"]|None=None,account_id:int|None=None,
-         limit:int=Query(50,ge=1,le=200),offset:int=Query(0,ge=0)):
-    clauses,args=scope_where(Scope(account_id=account_id))
+         limit:int=Query(50,ge=1,le=200),offset:int=Query(0,ge=0),color:Literal["white","black"]|None=None):
+    clauses,args=scope_where(Scope(account_id=account_id,color=color))
     if status:clauses.append("j.status=?");args.append(status)
     where=" WHERE "+" AND ".join(clauses) if clauses else ""
     join=" FROM jobs j JOIN games g ON g.id=j.game_id"
@@ -354,7 +357,7 @@ def jobs(status:Literal["queued","running","paused","done","failed","cancelled"]
         rows=c.execute("SELECT j.*,g.white,g.black,g.account_id,g.source,g.speed,g.played_at,"+total_sql()+" AS total_plies,"+saved_sql()+" AS saved_plies"+join+where+
             " ORDER BY CASE j.status WHEN 'running' THEN 0 WHEN 'queued' THEN 1 WHEN 'paused' THEN 2 WHEN 'failed' THEN 3 ELSE 4 END,j.priority DESC,g.played_at DESC,j.id DESC LIMIT ? OFFSET ?",(*args,limit,offset)).fetchall()
         counts={r[0]:r[1] for r in c.execute("SELECT status,COUNT(*) FROM jobs GROUP BY status")}
-        return {"engine_available":bool(executable()),"engine_path":executable(),"worker":dict(worker_health),"temperatures_c":temperatures(),"counts":counts,"total":total,"offset":offset,"limit":limit,"jobs":[dict(r) for r in rows]}
+        return {"engine_available":bool(executable()),"engine_path":executable(),"worker":dict(worker_health),"temperatures_c":temperatures(),"counts":counts,"total":total,"offset":offset,"limit":limit,"jobs":[dict(r,account_id=account_id) if account_id is not None else dict(r) for r in rows]}
 
 @router.post("/analysis/jobs/{job_id}/{action}")
 def control(job_id:int,action:str):
@@ -363,6 +366,8 @@ def control(job_id:int,action:str):
     target,allowed=transitions[action]
     with connect() as c:
         c.execute("BEGIN IMMEDIATE")
+        if action == "resume":
+            require_unlocked(c)
         row=c.execute("SELECT status,game_id FROM jobs WHERE id=?",(job_id,)).fetchone()
         if not row: raise HTTPException(404,"Job não encontrado")
         if row[0] not in allowed: raise HTTPException(409,"Transição inválida")

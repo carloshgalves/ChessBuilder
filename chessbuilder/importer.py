@@ -1,4 +1,6 @@
 import hashlib
+import math
+from email.utils import parsedate_to_datetime
 import io
 import json
 import re
@@ -176,9 +178,27 @@ def account_id(source,username):
             FROM games WHERE source=? AND (white=? COLLATE NOCASE OR black=? COLLATE NOCASE)""",(row["id"],username,source,username,username))
         return dict(row)
 
+class RetryLater(httpx.HTTPError):
+    def __init__(self,seconds):
+        self.seconds=seconds
+        super().__init__(f"A fonte pediu uma pausa. Tente novamente após {seconds} segundos.")
+
+
 def retry_delay(headers,attempt):
-    delay=headers.get("Retry-After","")
-    return min(60,max(1,int(delay))) if delay.isdigit() else 2**attempt
+    value=headers.get("Retry-After","").strip()
+    if not value:
+        return 2**attempt
+    try:
+        if value.isascii() and value.isdigit():
+            seconds=int(value) if len(value)<=10 else 10**10
+        else:
+            seconds=math.ceil((parsedate_to_datetime(value)-datetime.now(timezone.utc)).total_seconds())
+    except (TypeError,ValueError,OverflowError):
+        return 2**attempt
+    if seconds>60:
+        raise RetryLater(seconds)
+    return max(1,seconds)
+
 
 def request(client,url,**kw):
     # Limit redirects to the official HTTPS API; never forward to arbitrary hosts.
@@ -214,17 +234,24 @@ SYNC_LOCK=threading.Lock()
 def sync(source,username,client):
     with SYNC_LOCK:return sync_unlocked(source,username,client)
 
+class MissingAccount(httpx.HTTPStatusError):
+    """Only a definitive 404 from the game discovery endpoint."""
+
+
+def discover(response):
+    if response.status_code == 404:
+        raise MissingAccount("Conta não encontrada", request=response.request, response=response)
+    response.raise_for_status()
+
+
 def sync_unlocked(source,username,client):
     if source=="chess.com":
         username=username.lower()
-    account=account_id(source,username)
+    with connect() as c:
+        known=c.execute("SELECT cursor FROM accounts WHERE source=? AND username=?",(source,username)).fetchone()
+    cursor=known[0] if known else None
     added=skipped=excluded=0
     errors=[]
-    rating_error=None
-    try:
-        sync_account_ratings(account["id"],source,username,client,request)
-    except (httpx.HTTPError,ValueError,TypeError,AttributeError) as exc:
-        rating_error={"error":"Rating: "+str(exc)}
     def ingest(raw,external,meta):
         nonlocal added,skipped,excluded
         try:
@@ -238,7 +265,13 @@ def sync_unlocked(source,username,client):
         except (ValueError,TypeError,KeyError,AttributeError) as exc:
             errors.append({"id":external,"error":str(exc)})
     if source=="chess.com":
-        urls=request(client,"https://api.chess.com/pub/player/"+quote(username,safe="")+"/games/archives").json()["archives"]
+        try:
+            urls=request(client,"https://api.chess.com/pub/player/"+quote(username,safe="")+"/games/archives").json()["archives"]
+        except httpx.HTTPStatusError as exc:
+            discover(exc.response)
+            raise
+        if not isinstance(urls,list): raise ValueError("Lista de arquivos inválida")
+        account=account_id(source,username)
         completed=set(json.loads(account["cursor"] or "[]"))
         today=datetime.now(timezone.utc)
         current=today.strftime("%Y/%m")
@@ -260,16 +293,17 @@ def sync_unlocked(source,username,client):
             with connect() as c: c.execute("UPDATE accounts SET cursor=? WHERE id=? AND cursor IS NOT ?",(json.dumps(sorted(completed)),account["id"],json.dumps(sorted(completed))))
     else:
         params={"pgnInJson":"true","clocks":"true","opening":"true","sort":"dateDesc","finished":"true","ongoing":"false","perfType":"ultraBullet,bullet,blitz,rapid,classical"}
-        if account["cursor"]: params["since"]=max(0,int(account["cursor"])-172800000)
+        if cursor: params["since"]=max(0,int(cursor)-172800000)
         url="https://lichess.org/api/games/user/"+quote(username,safe="")
-        latest=int(account["cursor"] or 0)
+        latest=int(cursor or 0)
         for attempt in range(4):
             try:
                 with client.stream("GET",url,params=params,headers={"Accept":"application/x-ndjson"}) as response:
                     if response.status_code in (429,500,502,503,504) and attempt<3:
                         delay=retry_delay(response.headers,attempt)
                     else:
-                        response.raise_for_status()
+                        discover(response)
+                        account=account_id(source,username)
                         for line in response.iter_lines():
                             if not line.strip(): continue
                             try:
@@ -289,7 +323,10 @@ def sync_unlocked(source,username,client):
                 time.sleep(2**attempt)
         if not errors:
             with connect() as c: c.execute("UPDATE accounts SET cursor=? WHERE id=? AND cursor IS NOT ?",(str(latest),account["id"],str(latest)))
-    if rating_error:errors.append(rating_error)
+    try:
+        sync_account_ratings(account["id"],source,username,client,request)
+    except (httpx.HTTPError,ValueError,TypeError,AttributeError):
+        errors.append({"error":"Rating indisponível. Tente sincronizar novamente mais tarde."})
     return {"added":added,"skipped":skipped,"excluded":excluded,"errors":errors}
 
 class SyncRequest(BaseModel):
@@ -307,8 +344,12 @@ def sync_endpoint(body:SyncRequest):
     try:
         with httpx.Client(headers=HEADERS,timeout=httpx.Timeout(90,connect=15)) as client:
             return sync(body.source,body.username,client)
-    except (httpx.HTTPError,ValueError,KeyError) as exc:
-        raise HTTPException(502,str(exc)) from exc
+    except RetryLater as exc:
+        raise HTTPException(503,f"{body.source} · {body.username}. {exc}",headers={"Retry-After":str(exc.seconds)}) from exc
+    except MissingAccount as exc:
+        raise HTTPException(404,f"{body.source} não encontrou a conta {body.username}. Confira a plataforma e o nome de usuário.") from exc
+    except (httpx.HTTPError,ValueError,KeyError,TypeError) as exc:
+        raise HTTPException(502,f"Não foi possível consultar {body.username} em {body.source}. Tente sincronizar novamente mais tarde.") from exc
 
 @router.post("/import/pgn")
 def import_pgn(body:PGNRequest):

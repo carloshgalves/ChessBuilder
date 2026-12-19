@@ -19,6 +19,9 @@ def pytest_configure(config):
 
 
 def pytest_terminal_summary(terminalreporter):
+    failed = sorted(r.nodeid for kind in ("failed", "error", "skipped", "xfailed", "xpassed")
+                    for r in terminalreporter.stats.get(kind, []))
+    (terminalreporter.config.results / "failed.json").write_text(json.dumps(failed))
     terminalreporter.write_line(f"H2: {terminalreporter.config.results}")
 
 

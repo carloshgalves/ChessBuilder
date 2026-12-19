@@ -1,0 +1,81 @@
+fail	A1 | test_missing_account[lichess]
+fail	A1 | test_missing_account[chess.com]
+fail	B1 | test_civil_precision
+fail	C1 | test_calendar[04]
+fail	C2 | test_calendar[05]
+fail	F1 | test_phases
+fail	M3 | test_sample[black-losses0-12.5]
+fail	M3 | test_sample[white-losses1-31.67]
+fail	A2 | test_perspective[order0-chess.com]
+fail	A2 | test_perspective[order0-lichess]
+fail	A2 | test_perspective[order1-chess.com]
+fail	A2 | test_perspective[order1-lichess]
+pass	A4 | test_pgn
+pass	B2 | test_utc
+pass	M4 | test_history
+pass	A3 | test_stream_restart
+fail	C3 | test_homonyms
+pass	C4 | test_offline_rating
+pass	F2 | test_package_again
+pass	F3 | test_unknown_result_and_order
+pass	M2 | test_no_engine
+pass	R3 | test_explorer
+pass	T1 | test_opportunities
+pass	T2 | test_preview_empty
+pass	T4 | test_due
+pass	T5 | test_cohort[1-100-insufficient]
+pass	T5 | test_cohort[8-1-improving]
+pass	T5 | test_cohort[40-1-improving]
+pass	J10 | test_book_roundtrip
+pass	J12 | test_queen_simulated
+pass	J20 | test_bot
+pass	A1 | test_backoff[429-chess.com]
+pass	A1 | test_backoff[429-lichess]
+pass	A1 | test_backoff[503-chess.com]
+pass	A1 | test_backoff[503-lichess]
+pass	A1 | test_backoff[timeout-chess.com]
+pass	A1 | test_backoff[timeout-lichess]
+pass	A3 | test_month_overlap
+pass	M4 | test_cutoff[10]
+pass	M4 | test_cutoff[11]
+pass	M1 | test_interrupted_job_with_gap
+pass	A4 | H2-P1 | 1 | importar
+pass	M1 | H2-P1 | 1 | prévia
+pass	M1 | H2-P1 | 1 | cobertura e unicidade
+pass	M2 | H2-P1 | 1 | mate
+fail	B1 | H2-P1 | 1 | America/Sao_Paulo
+pass	R1 | H2-P1 | 1 | casas e comandos visíveis America/Sao_Paulo
+pass	R2 | H2-P1 | 1 | Qh5
+pass	R1 | H2-P1 | 1 | perspectiva
+pass	R2 | H2-P1 | 1 | Nf6
+pass	R2 | H2-P1 | 1 | mate
+fail	M3 | H2-P1 | 1 | denominadores no resumo
+pass	R1 | H2-P1 | 1 | foco mantém posição
+fail	R1 | H2-P1 | 1 | retorno do foco
+pass	T3 | H2-P1 | 1 | repetição e posições
+pass	R2 | H2-P1 | 1 | prévia sem solução
+pass	R2 | H2-P1 | 1 | resposta oculta
+pass	T3 | H2-P1 | 1 | defesa pela interface
+fail	C1 | H2-P1 | 2 | agenda após reinício
+fail	A1 | H2-P1 | 2 | após 404 e reinício
+fail	A1 | H2-P1 | 2 | cadastro na tela
+pass	M1 | H2-P1 | 2 | reinício
+pass	T3 | H2-P1 | 2 | defesa reaberta
+pass	B1 | H2-P1 | 2 | UTC
+fail	R1 | H2-P1 | 2 | casas e comandos visíveis UTC
+pass	R2 | H2-P1 | 2 | Qh5
+pass	R1 | H2-P1 | 2 | perspectiva
+pass	R2 | H2-P1 | 2 | Nf6
+pass	R2 | H2-P1 | 2 | mate
+fail	M3 | H2-P1 | 2 | denominadores no resumo
+pass	R1 | H2-P1 | 2 | foco mantém posição
+fail	R1 | H2-P1 | 2 | retorno do foco
+pass	T3 | H2-P1 | 2 | erro e ajuda
+pass	M1 | H2-P1 | 3 | queda em repouso
+pass	T4 | H2-P1 | 3 | repetição após três dias simulados
+pass	M1 | H2-P1 | 3 | SQLite
+pass	R1 | H2-P1 | 3 | relógios
+pass	R1 | H2-P1 | 3 | relógios invertidos
+pass	R1 | H2-P1 | 3 | abertura e ECO
+fail	F1 | H2-P1 | 3 | Bronstein principal
+pass	F2 | H2-P1 | 3 | volta à edição

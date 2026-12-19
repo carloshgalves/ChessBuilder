@@ -2,7 +2,7 @@
 import { createInterface } from 'node:readline'
 import { Lab, pgn } from './lab.mjs'
 import fs from 'node:fs'
-const [role, report] = process.argv.slice(2)
+const [role, report, viewport] = process.argv.slice(2)
 const lab = new Lab('H2-' + role, 'E1/E5', 'A4/R1')
 fs.writeFileSync(report, lab.dir, { flag: 'wx' })
 const actions = [
@@ -48,7 +48,7 @@ async function interact({ action, name = '', value = '', index = 0 }) {
     index < 0
   )
     throw Error('Entrada inválida')
-  if (!lab.page) await lab.boot()
+  if (!lab.page) await lab.boot(viewport === 'mobile')
   const page = lab.page
   lab.log('action', { action, name, value, index })
   const input = page.getByLabel(name, { exact: true }).nth(index)
@@ -92,7 +92,7 @@ async function interact({ action, name = '', value = '', index = 0 }) {
         break
       case 'restart':
         await lab.stop()
-        await lab.boot()
+        await lab.boot(viewport === 'mobile')
         break
     }
   } catch {
