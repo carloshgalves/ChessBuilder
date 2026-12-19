@@ -17,3 +17,15 @@ test('free analysis explores independent branches and returns to original',async
  await expect(page.getByRole('heading',{name:'ExploreFixture × Opponent'})).toBeVisible()
  await expect(page.getByRole('button',{name:'1. e4',exact:true})).toBeVisible()
 })
+
+test('shows the engine contention message from a FastAPI error',async({page,request})=>{
+ const imported=await request.post('/api/import/pgn',{data:{pgn:'[White "EngineBusyFixture"]\n[Black "Opponent"]\n[Result "*"]\n\n1. e4 e5 *',username:'EngineBusyFixture'}})
+ expect(imported.ok()).toBeTruthy()
+ const games=await (await request.get('/api/games?search=EngineBusyFixture')).json()
+ const detail='Motor ocupado com análise em lote. Pause a fila ou tente novamente.'
+ await page.route('**/api/explore/evaluate',route=>route.fulfill({status:409,json:{detail}}))
+ await page.goto('/?game='+games[0].id)
+ await page.getByRole('button',{name:'Modo análise',exact:true}).click()
+ await page.getByRole('button',{name:'Avaliar posição',exact:true}).click()
+ await expect(page.getByRole('alert')).toHaveText('Error: '+detail)
+})

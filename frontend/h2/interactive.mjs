@@ -2,14 +2,16 @@
 import { createInterface } from 'node:readline'
 import { Lab, pgn } from './lab.mjs'
 import fs from 'node:fs'
-const [role, report, viewport] = process.argv.slice(2)
-const lab = new Lab('H2-' + role, 'E1/E5', 'A4/R1')
+const [role, report, viewport, mission] = process.argv.slice(2)
+const h4 = mission === 'h4'
+const lab = h4 ? new Lab('H4-' + role, 'H4', 'Experiência') : new Lab('H2-' + role, 'E1/E5', 'A4/R1')
 fs.writeFileSync(report, lab.dir, { flag: 'wx' })
 const actions = [
   'observe',
   'expand',
   'toggle',
   'click',
+  ...(h4 ? ['link'] : []),
   'fill',
   'pgn',
   'square',
@@ -22,7 +24,7 @@ const actions = [
 const tool = {
   name: 'board',
   description:
-    'Use a aplicação. observe mostra tela e árvore. click por nome acessível exato de botão, expand por título de seção, toggle por rótulo de caixa, fill por rótulo, pgn preenche somente o PGN de treino, square por casa, key seta, scroll em pixels, select por rótulo e valor, restart reinicia app e navegador preservando dados. index começa em zero.',
+    'Use a aplicação. observe mostra tela e árvore. click por nome acessível exato de botão, link por nome exato se disponível, expand por título de seção, toggle por rótulo de caixa, fill por rótulo, pgn preenche somente o PGN de treino, square por casa, key seta, scroll em pixels, select por rótulo e valor, restart reinicia app e navegador preservando dados. index começa em zero.',
   inputSchema: {
     type: 'object',
     additionalProperties: false,
@@ -35,7 +37,7 @@ const tool = {
     },
   },
 }
-let remaining = 24
+let remaining = h4 ? 40 : 24
 async function interact({ action, name = '', value = '', index = 0 }) {
   if (--remaining < 0) throw Error('Limite de ações')
   if (
@@ -57,6 +59,9 @@ async function interact({ action, name = '', value = '', index = 0 }) {
     switch (action) {
       case 'click':
         await page.getByRole('button', { name, exact: true }).nth(index).click()
+        break
+      case 'link':
+        await page.getByRole('link', { name, exact: true }).nth(index).click()
         break
       case 'expand':
         await page.getByText(name, { exact: true }).and(page.locator('summary')).nth(index).click()

@@ -34,3 +34,22 @@ test('only local study, no arbitrary URLs, remote imports, administrative action
   }
   assert(!allowed(origin + '/api/games/1', 'DELETE', origin))
 })
+
+test('H4 allows additional study and scheduling actions only on the disposable origin', () => {
+  for (const [method, path] of [
+    ['GET', '/api/time-management'],
+    ['GET', '/api/explorer/thematic-games'],
+    ['POST', '/api/opening-catalog/position'],
+    ['POST', '/api/repetition/collections/recent'],
+    ['POST', '/api/repertoire/caro-kann'],
+    ['POST', '/api/tournaments'],
+    ['PUT', '/api/my-profile/calendar/2'],
+  ]) {
+    assert(allowed(origin + path, method, origin, true))
+    assert(!allowed(origin + path, method, origin))
+    assert(!allowed('https://example.org' + path, method, origin, true))
+  }
+  assert(!allowed(origin + '/api/import/sync', 'POST', origin, true))
+  assert(!allowed(origin + '/api/historical/download/1950', 'POST', origin, true))
+  assert(!allowed(origin + '/api/my-profile/calendar/2', 'DELETE', origin, true))
+})
