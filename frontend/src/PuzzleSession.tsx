@@ -199,7 +199,16 @@ export default function PuzzleSession({
     if (!a || busy || a.status !== 'active' || cursor !== null) return
     if (selected && a.legal_moves.some((m) => m.startsWith(selected + s)))
       between(selected, s)
-    else setSelected(a.legal_moves.some((m) => m.startsWith(s)) ? s : '')
+    else {
+      const canSelect = a.legal_moves.some((m) => m.startsWith(s))
+      if (selected && selected !== s && !canSelect) {
+        setError('Lance ilegal. A posição foi preservada.')
+        return
+      }
+      setError('')
+      setSelected(canSelect && s !== selected ? s : '')
+      setPromotions([])
+    }
   }
   const history = a?.history || [],
     prefix = history.length
@@ -313,10 +322,10 @@ export default function PuzzleSession({
   const score = evaluation?.fen === fen ? evaluation.candidates[0] : undefined,
     scoreTurn = evaluation?.turn
   return (
-    <section className="puzzle-workspace">
+    <section className={'puzzle-workspace' + (a.item.source==='personal' ? ' personal-puzzle' : '')}>
       <div className="toolbar">
         <button disabled={!!continuous&&busy} onClick={stop}>← {exitLabel}</button>
-        <strong>Exercício {index + 1}{!continuous&&' / '+total}</strong>
+        <strong>{a.item.source==='personal'?'Desafio da partida':'Exercício'} {index + 1}{!continuous&&' / '+total}</strong>
         {!continuous&&<progress max={total} value={index + 1} />}
         {tactic&&<span>Rating do exercício: {tactic.adaptive.puzzle} · Seu rating de treino {tactic.adaptive.pool==='lichess'?'no acervo Lichess':'no acervo local'}: {tactic.adaptive.rating}{tactic.adaptive.samples<8?' (provisório)':''}</span>}
       </div>
@@ -689,6 +698,7 @@ export default function PuzzleSession({
                     a.item.game_id +
                     '&ply=' +
                     prefix +
+                    '&perspective=' + a.item.turn +
                     '&return_to=' +
                     encodeURIComponent(location.search || '?page=training'),
                   '_blank',
