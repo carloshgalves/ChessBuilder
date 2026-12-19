@@ -10,6 +10,29 @@ Consulte [docs/h3.md](docs/h3.md) para conhecer as correções de identidade, da
 
 [Jornadas e critérios H1](docs/h1.md) · [Verificação H2](docs/h2.md) · [Processo de engenharia](.harness/README.md) · [Estado e próxima etapa](.harness/state.md)
 
+## Como rodar
+
+**Requisitos:** Python 3.11+, Node.js 22+ e, para analisar partidas, o [Stockfish](https://stockfishchess.org/) (`sudo apt install stockfish` no Debian/Ubuntu).
+
+```sh
+# 1. Backend (terminal 1, na raiz do repositório)
+python -m venv .venv && source .venv/bin/activate
+pip install -e '.[test]'
+uvicorn chessbuilder.main:app --host 127.0.0.1 --port 8000
+
+# 2. Interface (terminal 2)
+cd frontend && npm install && npm run dev
+```
+
+Abra **http://127.0.0.1:5173**. Na aba de importação, informe um usuário do Chess.com ou Lichess (ou envie um PGN) e use a aba **Análise** para processar as partidas com o Stockfish.
+
+- Os dados ficam em `~/.local/share/chessbuilder` (altere com `CHESSBUILDER_DATA_DIR`). Nada é enviado para fora da sua máquina, exceto as consultas às APIs públicas do Chess.com e do Lichess.
+- Stockfish fora do `PATH`: `export CHESSBUILDER_STOCKFISH=/caminho/para/stockfish`.
+- Rode apenas **uma** instância do backend (um worker Uvicorn).
+- Testes: `pytest -q` (backend) e, em `frontend/`, `npm test` e `npm run build`. A mesma verificação roda no CI ([`ci.yml`](.github/workflows/ci.yml)).
+
+**English quick start:** needs Python 3.11+, Node 22+ and Stockfish. Run `pip install -e '.[test]'` and `uvicorn chessbuilder.main:app --port 8000` in one terminal, `cd frontend && npm install && npm run dev` in another, then open http://127.0.0.1:5173. It is a local, single-user app (FastAPI + SQLite + React) that imports your Chess.com/Lichess games, analyses them with Stockfish and builds a personal training plan.
+
 ## Funcionalidades
 
 | Módulo | Funcionalidades |
