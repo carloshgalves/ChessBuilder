@@ -72,7 +72,11 @@ export default function Training(){
  const feedback=<>
   {error&&<p role="alert">{error}</p>}
   {message&&<p role="status">{message}</p>}
-  {personalEmpty&&<PersonalTrainingHelp/>}
+  {personalEmpty&&<>
+   {action.area==='session'&&<button type="button" disabled={busy}
+    onClick={()=>void act(()=>generate('personal'),'session')}>Gerar das minhas partidas</button>}
+   <PersonalTrainingHelp/>
+  </>}
  </>
 
  return <section className="training-home">
