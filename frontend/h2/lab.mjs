@@ -22,8 +22,8 @@ const writes =
   /^\/api\/(explore\/(position|evaluate)|import\/pgn|analysis\/(queue|preview)|training\/(tactics\/next|generate|items\/\d+\/start|attempts\/\d+\/(answer|hint|reveal|skip)))$/
 
 // H4 uses more first-party surfaces of the same offline, disposable app.
-const h4Reads = /^\/api\/(coach\/(report|curriculum|preferences|adherence|timeline|sessions\/\d+)|goals|my-profile(\/calendar)?|tournaments(\/\d+)?|chess-results\/events|opening-catalog(\/family\/[\w-]+)?|repertoire(\/\d+(\/deviations)?)?|champions|historical\/(games|positions)|training\/performance\/timeline)$/
-const h4Posts = /^\/api\/(coach\/(sessions(\/\d+\/(complete|items\/\d+\/start))?|curriculum\/start)|my-profile\/calendar|opening-catalog\/(family\/[\w-]+\/practice|save)|training\/(generate-masters|historical-study|attempts\/\d+\/(clock(\/expire)?|evaluate)))$/
+const h4Reads = /^\/api\/(time-management|explorer\/thematic-games|repetition\/(due|collections(\/\d+\/cycles)?|cycles\/\d+)|coach\/(report|curriculum|preferences|adherence|timeline|sessions\/\d+)|goals|my-profile(\/calendar)?|tournaments(\/\d+)?|chess-results\/events|opening-catalog(\/family\/[\w-]+)?|repertoire(\/\d+(\/deviations)?)?|champions|historical\/(games|positions)|training\/performance\/timeline)$/
+const h4Posts = /^\/api\/(tournaments|repertoire(\/caro-kann|\/\d+\/prepare)?|repetition\/(collections(\/recent|\/\d+\/cycles)?|cycles\/\d+\/(complete|items\/\d+\/start))|coach\/(sessions(\/\d+\/(complete|items\/\d+\/start))?|curriculum\/start)|my-profile\/calendar|opening-catalog\/(family\/[\w-]+\/practice|position|save)|training\/(generate-masters|historical-study|attempts\/\d+\/(clock(\/expire)?|evaluate)))$/
 
 
 export function allowed(url, method, origin, h4 = false) {
