@@ -2,6 +2,7 @@ import {useRef,useState} from 'react'
 import PuzzleSession,{type Tactic} from './PuzzleSession'
 import {api} from './api'
 import {ThemeOptions,useThemeCatalog} from './studyThemes'
+import PersonalTrainingHelp from './PersonalTrainingHelp'
 
 type Generation={added:number,games_scanned:number,next_offset:number|null}
 const origins=[['personal','Minhas partidas'],['historical','Grandes mestres'],['lichess','Lichess'],['book','Livros']] as const
@@ -25,6 +26,7 @@ export default function Training(){
  const [csv,setCsv]=useState('')
  const [action,setAction]=useState<{area:'session'|'library',pending:boolean}>({area:'session',pending:false})
  const busy=action.pending
+ const [personalEmpty,setPersonalEmpty]=useState(false)
  const [error,setError]=useState(''),[message,setMessage]=useState(''),[personalOffset,setPersonalOffset]=useState(0),[masterOffset,setMasterOffset]=useState(0)
  const [ids,setIds]=useState<number[]>(()=>{const id=Number(new URLSearchParams(location.search).get('exercise'));return id>0?[id]:[]})
  const [context]=useState(()=>{
@@ -36,7 +38,7 @@ export default function Training(){
 
  async function act(fn:()=>Promise<void>,area:'session'|'library'){
   if(lock.current)return
-  lock.current=true;setAction({area,pending:true});setError('');setMessage('')
+  lock.current=true;setAction({area,pending:true});setError('');setMessage('');setPersonalEmpty(false)
   try{await fn()}catch(e){setError(String(e))}finally{lock.current=false;setAction({area,pending:false})}
  }
  async function open(){
@@ -44,7 +46,11 @@ export default function Training(){
   const query={sources,theme,start:start||null,end:end||null,phase_name:phase,difficulty}
   const next=(seen:number[],after?:number)=>post<Tactic|null>('/tactics/next',{...query,seen,after})
   const first=await next([])
-  if(!first){setMessage('Nenhuma posição compatível. Gere exercícios ou ajuste os filtros.');return}
+  if(!first){
+   setMessage('Nenhuma posição compatível. Gere exercícios ou ajuste os filtros.')
+   setPersonalEmpty(sources.includes('personal'))
+   return
+  }
   setContinuous({first,next})
   setIds([first.id])
  }
@@ -56,6 +62,7 @@ export default function Training(){
  async function generate(s:'personal'|'historical'){
   const r=await post<Generation>(s==='personal'?'/generate':'/generate-masters',s==='personal'?{start:start||null,end:end||null,offset:personalOffset}:{offset:masterOffset})
   if(s==='personal')setPersonalOffset(r.next_offset??0);else setMasterOffset(r.next_offset??0)
+  setPersonalEmpty(s==='personal'&&r.added===0)
   setMessage(r.added+' novos exercícios · '+r.games_scanned+' partidas examinadas'+(r.next_offset!==null?' · há mais partidas no próximo lote':''))
  }
  if(ids.length)return <PuzzleSession ids={ids} continuous={continuous} mode={context.mode} contextId={context.id}
@@ -65,6 +72,11 @@ export default function Training(){
  const feedback=<>
   {error&&<p role="alert">{error}</p>}
   {message&&<p role="status">{message}</p>}
+  {personalEmpty&&<>
+   {action.area==='session'&&<button type="button" disabled={busy}
+    onClick={()=>void act(()=>generate('personal'),'session')}>Gerar das minhas partidas</button>}
+   <PersonalTrainingHelp/>
+  </>}
  </>
 
  return <section className="training-home">
