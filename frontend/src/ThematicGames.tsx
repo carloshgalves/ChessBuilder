@@ -9,9 +9,10 @@ import './thematic-games.css'
 type Mode='opening'|'endgame'|'library'
 type Color='white'|'black'
 type Position={ply:number,fen:string,next_uci:string|null,next_san:string|null}
+type Example=Position&{label:string}
 type Game=Position&{
  id:number,white:string,black:string,result:string,played_at:string|null,site?:string|null,year?:string|null,
- playable:boolean,master:number,squares:string[],model_color:Color,theme_color:Color,model_player:string,opening:string|null,eco:string|null,example:(Position&{label:string})|null,
+ playable:boolean,master:number,squares:string[],model_color:Color,theme_color:Color,model_player:string,opening:string|null,eco:string|null,example:Example|null,
  topic?:string,engine_move?:string|null,engine_san?:string
 }
 type Result={games:Game[],players:string[],total:number,indexing:boolean,pending:number|null}
@@ -45,6 +46,11 @@ const counterplans:Record<string,string>={
 }
 const colorName={white:'Brancas',black:'Pretas'}
 const pageSize=12
+
+export function ModelExample({example,color,position,displayedMove,arrow}: {example:Example,color:Color,position:Position,displayedMove:string|null|undefined,arrow:boolean}){
+ const hideSan=!arrow&&example.ply===position.ply&&!!displayedMove&&example.next_uci===displayedMove
+ return <strong>{example.label} · {example.fen.split(' ')[5]}{color==='white'?'.':'…'}{!hideSan&&example.next_san&&' '+example.next_san}</strong>
+}
 
 function modelSquares(fen:string,color:Color,topic:string){
  return squares(fen).flatMap((piece,i)=>{
@@ -220,7 +226,7 @@ export default function ThematicGames({mode}:{mode:Mode}){
    <div className="model-reading">
     <article className="model-plan"><h3>{title}</h3><small>{[game.site,game.year,game.eco,game.opening].filter(Boolean).join(' · ')}</small><p>{focus}{plan}</p>
      {game.example&&<div className="model-example">
-      <strong>{game.example.label} · {game.example.fen.split(' ')[5]}{game.model_color==='white'?'.':'…'} {game.example.next_san}</strong>
+      <ModelExample example={game.example} color={game.model_color} position={position} displayedMove={displayedMove} arrow={arrow}/>
       {game.example.ply!==game.ply&&<button aria-pressed={showExample} disabled={starting} onClick={()=>setShowExample(v=>!v)}>{showExample?'Voltar à posição do tema':'Ver posição deste lance'}</button>}
      </div>}
      <div className="model-actions"><a href={'?'+new URLSearchParams({game:String(game.id),ply:String(position.ply),perspective:game.model_color,return_to:origin})}>Ver partida</a>
