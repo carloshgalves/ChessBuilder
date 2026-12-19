@@ -16,6 +16,7 @@ from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field, model_validator
 from chessbuilder.perspective import seat_filter
 from chessbuilder.db import connect
+from chessbuilder.competition import require_unlocked
 from chessbuilder.importer import context_key,restore_empty_games
 from chessbuilder.integrity import saved_sql,total_sql,complete_sql,saved_plies,saved_ply,first_missing,reconcile_jobs
 
@@ -365,6 +366,8 @@ def control(job_id:int,action:str):
     target,allowed=transitions[action]
     with connect() as c:
         c.execute("BEGIN IMMEDIATE")
+        if action == "resume":
+            require_unlocked(c)
         row=c.execute("SELECT status,game_id FROM jobs WHERE id=?",(job_id,)).fetchone()
         if not row: raise HTTPException(404,"Job não encontrado")
         if row[0] not in allowed: raise HTTPException(409,"Transição inválida")

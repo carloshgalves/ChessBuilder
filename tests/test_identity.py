@@ -202,3 +202,19 @@ def test_long_retry_releases_sync_lock(api,source,monkeypatch):
         assert auto_sync.sync_once(account,client,clock=lambda:100)
     with db.connect() as c:
         assert c.execute("SELECT next_poll FROM auto_sync_accounts").fetchone()[0]>=700
+
+
+def test_competition_allows_stopping_analysis_but_blocks_resume(api):
+    imported = api.post("/api/import/pgn", json={"pgn": game("Ana", "Bia", "1-0")})
+    assert imported.is_success
+    assert api.post("/api/analysis/queue", json={}).json()["queued"] == 1
+    job = api.get("/api/analysis/jobs").json()["jobs"][0]
+    path = f"/api/analysis/jobs/{job['id']}"
+    assert api.put("/api/competition", json={"active": True}).is_success
+    assert api.post(path + "/pause").json()["status"] == "paused"
+    assert api.post(path + "/resume").status_code == 423
+    assert api.get("/api/analysis/jobs").json()["jobs"][0]["status"] == "paused"
+    assert api.post(path + "/cancel").json()["status"] == "cancelled"
+    assert api.post(path + "/resume").status_code == 423
+    assert api.put("/api/competition", json={"active": False}).is_success
+    assert api.post(path + "/resume").json()["status"] == "queued"
