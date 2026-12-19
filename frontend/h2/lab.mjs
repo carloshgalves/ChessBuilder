@@ -21,21 +21,29 @@ const resources =
 const writes =
   /^\/api\/(explore\/(position|evaluate)|import\/pgn|analysis\/(queue|preview)|training\/(tactics\/next|generate|items\/\d+\/start|attempts\/\d+\/(answer|hint|reveal|skip)))$/
 
-export function allowed(url, method, origin) {
+// H4 uses more first-party surfaces of the same offline, disposable app.
+const h4Reads = /^\/api\/(coach\/(report|curriculum|preferences|adherence|timeline|sessions\/\d+)|goals|my-profile(\/calendar)?|tournaments(\/\d+)?|chess-results\/events|opening-catalog(\/family\/[\w-]+)?|repertoire(\/\d+(\/deviations)?)?|champions|historical\/(games|positions)|training\/performance\/timeline)$/
+const h4Posts = /^\/api\/(coach\/(sessions(\/\d+\/(complete|items\/\d+\/start))?|curriculum\/start)|my-profile\/calendar|opening-catalog\/(family\/[\w-]+\/practice|save)|training\/(generate-masters|historical-study|attempts\/\d+\/(clock(\/expire)?|evaluate)))$/
+
+
+export function allowed(url, method, origin, h4 = false) {
   const u = new URL(url)
   if (u.origin !== origin) return false
-  if (method === 'POST') return writes.test(u.pathname)
+  if (method === 'POST') return writes.test(u.pathname) || (h4 && h4Posts.test(u.pathname))
+  if (method === 'PUT') return h4 && /^\/api\/my-profile\/calendar\/\d+$/.test(u.pathname)
   return (
     method === 'GET' &&
     (u.pathname === '/' ||
       u.pathname.startsWith('/assets/') ||
       u.pathname.startsWith('/piece-assets/') ||
-      resources.test(u.pathname))
+      resources.test(u.pathname) ||
+      (h4 && h4Reads.test(u.pathname)))
   )
 }
 
 export class Lab {
   constructor(task, journey, criterion) {
+    this.h4 = journey === "H4"
     this.dir = fs.mkdtempSync(os.tmpdir() + '/h2-web-')
     console.error(this.dir)
     this.meta = {
@@ -73,7 +81,7 @@ export class Lab {
     const env = {
       PATH: process.env.PATH,
       HOME: this.dir,
-      H2_HISTORY: days === 3 ? '1' : '0',
+      H2_HISTORY: days === 3 || this.h4 ? '1' : '0',
       H2_DAYS: String(days),
       H2_RUN: this.dir,
       H2_TOKEN: this.headers['x-h2'],
@@ -108,7 +116,7 @@ export class Lab {
     })
     await this.ctx.route('**/*', (route) => {
       const r = route.request(),
-        ok = allowed(r.url(), r.method(), this.origin)
+        ok = allowed(r.url(), r.method(), this.origin, this.h4)
       this.log('request', { path: new URL(r.url()).pathname, method: r.method(), ok })
       return ok ? route.continue({ headers: { ...r.headers(), ...this.headers } }) : route.abort()
     })
