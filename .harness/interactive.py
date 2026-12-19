@@ -11,7 +11,7 @@ import sys
 import tempfile
 import time
 
-from flow import ROOT, fingerprint, packet, require, route
+from flow import ROOT, fingerprint, knowledge, packet, require, route
 from measure import measure
 
 GOALS = {
@@ -58,7 +58,11 @@ def preview(role, models, mobile=False, h4=False):
         plan.update(model=viewer["model"], effort=viewer["effort"])
         require("unsupported-model-or-effort" not in viewer["blockers"], "Terra unavailable")
     require(not (set(plan["blockers"]) - {"checkpoint-required"}), "blocked route")
-    data = packet(task, {**plan, "state": "preview"})
+    if h4:
+        body = json.dumps(task, ensure_ascii=False) + "\n" + knowledge(f".harness/roles/{role}.md")
+        data = dict(body=body, sha256=fingerprint([plan, body]))
+    else:
+        data = packet(task, {**plan, "state": "preview"})
     files = [
         Path(__file__),
         ROOT / "acceptance/server.py",
