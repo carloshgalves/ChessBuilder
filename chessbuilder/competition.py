@@ -16,9 +16,17 @@ class Competition(BaseModel):
 @router.get("/competition")
 def competition():
     with connect() as c:
-        exists = c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='competition_lock'").fetchone()
-        active = exists and c.execute("SELECT 1 FROM competition_lock WHERE id=1").fetchone()
-        return {"active": bool(active)}
+        return {"active": is_active(c)}
+
+
+def is_active(c):
+    exists = c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='competition_lock'").fetchone()
+    return bool(exists and c.execute("SELECT 1 FROM competition_lock WHERE id=1").fetchone())
+
+
+def require_unlocked(c):
+    if is_active(c):
+        raise HTTPException(423, "Partida competitiva em curso. Retome o estudo após o encerramento.")
 
 
 @router.put("/competition")
@@ -41,5 +49,5 @@ def require_study_time(request: Request):
                 "/api/analysis/jobs", "/api/analysis/jobs/{job_id}/{action}", "/api/analysis/bulk",
                 "/api/tournaments", "/api/tournaments/{tid}", "/api/tournaments/{tid}/rounds/{number}"):
         return
-    if competition()["active"]:
-        raise HTTPException(423, "Partida competitiva em curso. Retome o estudo após o encerramento.")
+    with connect() as c:
+        require_unlocked(c)
