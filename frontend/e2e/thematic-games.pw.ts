@@ -132,7 +132,8 @@ for(const width of [390,1440]){
   for(const [label,value,text] of filters){
    const select=page.getByRole('combobox',{name:label,exact:true})
    await expect(select).toHaveValue(value)
-   const display=select.locator('..').getByText(text,{exact:true})
+   const display=select.locator('..').locator('span[aria-hidden=true]')
+   await expect(display).toHaveText(text)
    await expect(display).toBeVisible()
    expect(await display.evaluate(e=>{
     const textRange=document.createRange()
