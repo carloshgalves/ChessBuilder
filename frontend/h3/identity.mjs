@@ -54,7 +54,7 @@ await session(async page=>{
  await page.getByText('Filtrar resultados').click()
  await page.getByLabel('Conta',{exact:true}).selectOption('1')
  await page.getByLabel('Cor',{exact:true}).selectOption('black')
- await expect(page.locator('.stat').filter({hasText:'Partidas importadas'}).locator('strong')).toHaveText('1')
+ await expect(page.locator('.stat').filter({hasText:'Partidas no recorte'}).locator('strong')).toHaveText('1')
  await page.goto('/?page=library')
  await page.getByLabel('Conta',{exact:true}).selectOption('1')
  await page.getByLabel('color',{exact:true}).selectOption('black')
