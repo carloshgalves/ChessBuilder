@@ -45,3 +45,19 @@ def test_busy_engine_rejects_interactive_request(tmp_path,monkeypatch):
     with ENGINE_SEARCH_LOCK:
         with pytest.raises(HTTPException) as ex:evaluate(Evaluate(game_id=1,ply=0))
         assert ex.value.status_code==409
+
+
+def test_terminal_variation_and_return_to_root(tmp_path, monkeypatch):
+    monkeypatch.setenv("CHESSBUILDER_DATA_DIR", str(tmp_path))
+    migrate()
+    game, pgn = next(parse('[SetUp "1"]\n[FEN "7k/5K2/8/6Q1/8/8/8/8 w - - 0 1"]\n'
+                           '[Result "*"]\n\n*'))
+    store(game, pgn)
+    stalemate = position(Position(game_id=1, ply=0, moves=["g5g6"]))
+    assert stalemate["result"] == "1/2-1/2"
+    assert stalemate["termination"] == "STALEMATE"
+    assert not stalemate["check"] and not stalemate["legal_moves"]
+
+    root = position(Position(game_id=1, ply=0))
+    assert root["result"] is None and root["turn"] == "white"
+    assert "g5g6" in root["legal_moves"]
