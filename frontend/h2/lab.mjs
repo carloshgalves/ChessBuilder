@@ -25,19 +25,23 @@ const writes =
 const h4Reads = /^\/api\/(time-management|explorer\/thematic-games|repetition\/(due|collections(\/\d+\/cycles)?|cycles\/\d+)|coach\/(report|curriculum|preferences|adherence|timeline|sessions\/\d+)|goals|my-profile(\/calendar)?|tournaments(\/\d+)?|chess-results\/events|opening-catalog(\/family\/[\w-]+)?|repertoire(\/\d+(\/deviations)?)?|champions|historical\/(games|positions)|training\/performance\/timeline)$/
 const h4Posts = /^\/api\/(tournaments|repertoire(\/caro-kann|\/\d+\/prepare)?|repetition\/(collections(\/recent|\/\d+\/cycles)?|cycles\/\d+\/(complete|items\/\d+\/start))|coach\/(sessions(\/\d+\/(complete|items\/\d+\/start))?|curriculum\/start)|my-profile\/calendar|opening-catalog\/(family\/[\w-]+\/practice|position|save)|training\/(generate-masters|historical-study|attempts\/\d+\/(clock(\/expire)?|evaluate)))$/
 
+const integralReads = /^\/api\/(endgames\/catalog|books(\/\d+(\/(pdf|candidates|pages\/\d+|batches(\/\d+\/download)?)?)?|\/candidates\/\d+\/(fen|pgn))?|tournaments\/\d+\/(plan|opponent)|explorer\/(categories|events|model-positions)|games\/\d+\/themes|repertoire\/\d+\/pgn)$/
+const integralPosts = /^\/api\/(endgames\/(prepare|historical-prepare)|books\/(import|\d+\/(candidates|generate-reviewed|batches|pages\/\d+\/ocr)|candidates\/\d+\/(review|position))|import\/sync|analysis\/bulk|analysis\/jobs\/\d+\/(pause|resume|cancel)|competition)$/
+const integralPuts = /^\/api\/(coach\/preferences|my-profile\/(calendar\/\d+|identity\/(fide|cbx)|ratings\/cbx)|tournaments\/\d+(\/rounds\/\d+)?|repertoire\/\d+|competition)$/
+
 
 export function allowed(url, method, origin, h4 = false) {
   const u = new URL(url)
   if (u.origin !== origin) return false
-  if (method === 'POST') return writes.test(u.pathname) || (h4 && h4Posts.test(u.pathname))
-  if (method === 'PUT') return h4 && /^\/api\/my-profile\/calendar\/\d+$/.test(u.pathname)
+  if (method === 'POST') return writes.test(u.pathname) || (h4 && (h4Posts.test(u.pathname) || integralPosts.test(u.pathname)))
+  if (method === 'PUT') return h4 && integralPuts.test(u.pathname)
   return (
     method === 'GET' &&
     (u.pathname === '/' ||
       u.pathname.startsWith('/assets/') ||
       u.pathname.startsWith('/piece-assets/') ||
       resources.test(u.pathname) ||
-      (h4 && h4Reads.test(u.pathname)))
+      (h4 && (h4Reads.test(u.pathname) || integralReads.test(u.pathname))))
   )
 }
 
@@ -83,6 +87,8 @@ export class Lab {
       HOME: this.dir,
       H2_HISTORY: days === 3 || this.h4 ? '1' : '0',
       H2_DAYS: String(days),
+      H4_FIXTURES: this.h4 ? '1' : '0',
+      CHESSBUILDER_SYZYGY_DIR: this.h4 ? process.env.CHESSBUILDER_SYZYGY_DIR : undefined,
       H2_RUN: this.dir,
       H2_TOKEN: this.headers['x-h2'],
       CHESSBUILDER_STOCKFISH: process.env.CHESSBUILDER_STOCKFISH,

@@ -49,7 +49,25 @@ test('H4 allows additional study and scheduling actions only on the disposable o
     assert(!allowed(origin + path, method, origin))
     assert(!allowed('https://example.org' + path, method, origin, true))
   }
-  assert(!allowed(origin + '/api/import/sync', 'POST', origin, true))
+  assert(!allowed(origin + '/api/import/sync', 'PUT', origin, true))
   assert(!allowed(origin + '/api/historical/download/1950', 'POST', origin, true))
   assert(!allowed(origin + '/api/my-profile/calendar/2', 'DELETE', origin, true))
+})
+
+test('integral H4 scenarios expose fixture routes to one local origin', () => {
+  for (const [method, path] of [
+    ['POST', '/api/import/sync'],
+    ['GET', '/api/endgames/catalog'],
+    ['POST', '/api/endgames/prepare'],
+    ['POST', '/api/books/import'],
+    ['GET', '/api/books/2/pages/1'],
+    ['PUT', '/api/competition'],
+    ['POST', '/api/analysis/jobs/1/resume'],
+  ]) {
+    assert(allowed(origin + path, method, origin, true))
+    assert(!allowed(origin + path, method, origin))
+    assert(!allowed('https://example.org' + path, method, origin, true))
+  }
+  assert(!allowed(origin + '/api/historical/download/Candidates1950', 'POST', origin, true))
+  assert(!allowed(origin + '/api/my-profile/ratings/fide', 'POST', origin, true))
 })
