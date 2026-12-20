@@ -59,10 +59,11 @@ const dayLabel=(day:string)=>new Intl.DateTimeFormat('pt-BR',{weekday:'short',da
 export default function CoachCurriculum({label,onSession}:{label:(theme:string)=>string,onSession:(id:number)=>Promise<void>}){
  const [preferences,setPreferences]=useState<Preferences>()
  const [curriculum,setCurriculum]=useState<Curriculum>()
+ const [prepared,setPrepared]=useState<'ready'|'empty'>()
  const [weeks,setWeeks]=useState(1),[dirty,setDirty]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('')
  useEffect(()=>{let live=true;api<Preferences>('/coach/preferences').then(p=>{if(live)setPreferences(p)}).catch(e=>{if(live)setError(String(e))});return()=>{live=false}},[])
  useEffect(()=>{let live=true;setCurriculum(undefined);api<Curriculum>('/coach/curriculum?weeks='+weeks).then(c=>{if(live)setCurriculum(c)}).catch(e=>{if(live)setError(String(e))});return()=>{live=false}},[weeks])
- function update(patch:Partial<Preferences>){setPreferences(p=>p?{...p,...patch}:p);setDirty(true);setNotice('')}
+ function update(patch:Partial<Preferences>){setPreferences(p=>p?{...p,...patch}:p);setDirty(true);setNotice('');setPrepared(undefined)}
  async function save(event:React.FormEvent){
   event.preventDefault();if(!preferences||busy)return
   setBusy(true);setError('');setNotice('')
@@ -71,8 +72,8 @@ export default function CoachCurriculum({label,onSession}:{label:(theme:string)=
  }
  async function start(day:string){
   if(busy||dirty)return
-  setBusy(true);setError('')
-  try{const session=await api<{id:number,items:unknown[]}>('/coach/curriculum/start',{method:'POST',body:JSON.stringify({day})});await onSession(session.id);setNotice(session.items.length?'Sessão pronta no Plano de hoje, abaixo.':'Ainda não há exercícios disponíveis para esta sessão. Analise partidas ou importe exercícios para os temas recomendados.')}
+  setBusy(true);setError('');setNotice('');setPrepared(undefined)
+  try{const session=await api<{id:number,items:unknown[]}>('/coach/curriculum/start',{method:'POST',body:JSON.stringify({day})});await onSession(session.id);setPrepared(session.items.length?'ready':'empty')}
   catch(e){setError(String(e))}finally{setBusy(false)}
  }
  return <section className="panel coach-curriculum" aria-label="Plano adaptativo">
@@ -95,6 +96,8 @@ export default function CoachCurriculum({label,onSession}:{label:(theme:string)=
    </fieldset>
   </form>:<p>Carregando disponibilidade…</p>}
   {notice&&<p role="status">{notice}</p>}
+  {prepared==='ready'&&<p role="status">Sessão pronta. <a href="#coach-session">Ir para o treino preparado</a></p>}
+  {prepared==='empty'&&<p role="status">Ainda não há exercícios para esta sessão. <a href="?page=analysis">Analise suas partidas</a> ou <a href="?page=training">acesse o acervo de exercícios</a>.</p>}
   {dirty&&<p role="status">Salve as alterações para atualizar o ciclo e iniciar o treino.</p>}
   <div className="toolbar"><h3>Ciclo de estudo</h3><label>Visualizar ciclo<select value={weeks} disabled={busy} onChange={e=>setWeeks(Number(e.target.value))}><option value={1}>Uma semana</option><option value={4}>Quatro semanas</option></select></label></div>
   {curriculum?<>
