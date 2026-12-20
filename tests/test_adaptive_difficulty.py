@@ -1,9 +1,67 @@
+from datetime import date
+
 import chess
 import pytest
 from fastapi import HTTPException
 
 from chessbuilder.db import connect,migrate
 from chessbuilder.training import Answer,TacticsSelection,answer,insert_item,next_tactic,now,session_items,start_attempt,training_difficulty
+
+
+@pytest.mark.parametrize("objective,personal_ids", [
+    ("correction", {1}),
+    ("refutation", {2}),
+    (None, {1, 2}),
+])
+def test_personal_objective_filters_only_personal_items(tmp_path, monkeypatch, objective, personal_ids):
+    monkeypatch.setenv("CHESSBUILDER_DATA_DIR", str(tmp_path))
+    migrate()
+    before = chess.Board()
+    for move in ("e4", "e5", "Bc4", "Nc6", "Qh5"):
+        before.push_san(move)
+    after = before.copy()
+    after.push_san("Nf6")
+    other = chess.Board()
+    other.push_san("d4")
+    ending = chess.Board("8/8/4k3/8/8/3K4/8/8 w - - 0 55")
+    with connect() as c:
+        for source, board, kind, theme, uci, created_at in (
+            ("personal", before, "defense", "mate", "g7g6", "2026-01-01"),
+            ("personal", after, "refutation", "mate", "h5f7", "2026-01-01"),
+            ("lichess", chess.Board(), "calculation", "mate", "e2e4", "2026-01-01"),
+            ("lichess", other, "calculation", "fork", "d7d5", "2026-01-01"),
+            ("lichess", other, "calculation", "mate", "d7d5", "2025-12-31"),
+            ("lichess", ending, "calculation", "mate", "d3e4", "2026-01-01"),
+        ):
+            insert_item(c,source,None,None,None,board,kind,[theme],[[uci]],{},1500)
+            c.execute("UPDATE training_items SET created_at=? WHERE id=last_insert_rowid()", (created_at,))
+
+    filters = dict(theme="mate", phase_name="opening", start=date(2026, 1, 1),
+                   end=date(2026, 1, 1), difficulty="hard")
+    if objective is not None:
+        filters["personal_objective"] = objective
+    for sources, expected in [(["personal"], personal_ids), (["personal", "lichess"], personal_ids | {3})]:
+        seen, attempt_id = [], None
+        for _ in expected:
+            selected = next_tactic(TacticsSelection(sources=sources,seen=seen,after=attempt_id,**filters))
+            assert selected is not None and selected["id"] in expected
+            item_id = selected["id"]
+            board, side, uci = {
+                1: (before, "black", "g7g6"),
+                2: (after, "white", "h5f7"),
+                3: (chess.Board(), "white", "e2e4"),
+            }[item_id]
+            attempt = start_attempt(item_id)
+            assert (attempt["fen"], attempt["item"]["turn"]) == (board.fen(), side)
+            assert "solutions" not in attempt
+            seen.append(item_id)
+            attempt_id = attempt["id"]
+            with pytest.raises(HTTPException) as error:
+                next_tactic(TacticsSelection(sources=sources,seen=seen,after=attempt_id,**filters))
+            assert error.value.status_code == 409
+            assert answer(attempt_id,Answer(uci=uci,expected_ply=0))["status"] == "passed"
+        assert set(seen) == expected
+        assert next_tactic(TacticsSelection(sources=sources,seen=seen,after=attempt_id,**filters)) is None
 
 
 def test_next_tactic_stays_within_selected_sources(tmp_path, monkeypatch):

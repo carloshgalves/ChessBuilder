@@ -3,6 +3,7 @@ import PuzzleSession,{type Tactic} from './PuzzleSession'
 import {api} from './api'
 import {ThemeOptions,useThemeCatalog} from './studyThemes'
 import PersonalTrainingHelp from './PersonalTrainingHelp'
+import {personalTactics,type PersonalObjective} from './personalTactics'
 
 type Generation={added:number,games_scanned:number,next_offset:number|null}
 const origins=[['personal','Minhas partidas'],['historical','Grandes mestres'],['lichess','Lichess'],['book','Livros']] as const
@@ -22,6 +23,8 @@ export default function Training(){
  } as const)[localStorage.getItem('cb.training.difficulty') as 'easy'|'normal'|'hard']??'normal')
  const [continuous,setContinuous]=useState<{first:Tactic,next:(seen:number[],after:number)=>Promise<Tactic|null>}>()
  const [sources,setSources]=useState<Origin[]>([])
+ const [personalObjective,setPersonalObjective]=useState<PersonalObjective>('correction')
+ const hasPersonal=sources.includes('personal')
  const [start,setStart]=useState(''),[end,setEnd]=useState('')
  const [csv,setCsv]=useState('')
  const [action,setAction]=useState<{area:'session'|'library',pending:boolean}>({area:'session',pending:false})
@@ -43,12 +46,13 @@ export default function Training(){
  }
  async function open(){
   if(!sources.length)return
-  const query={sources,theme,start:start||null,end:end||null,phase_name:phase,difficulty}
+  const query={sources,theme,start:start||null,end:end||null,phase_name:phase,difficulty,
+   personal_objective:hasPersonal?personalObjective:undefined}
   const next=(seen:number[],after?:number)=>post<Tactic|null>('/tactics/next',{...query,seen,after})
   const first=await next([])
   if(!first){
    setMessage('Nenhuma posição compatível. Gere exercícios ou ajuste os filtros.')
-   setPersonalEmpty(sources.includes('personal'))
+   setPersonalEmpty(hasPersonal)
    return
   }
   setContinuous({first,next})
@@ -96,6 +100,16 @@ export default function Training(){
      </label>)}
     </div>
    </fieldset>
+   {hasPersonal&&<>
+    <div className="tactics-filters">
+     <label>Objetivo nas minhas partidas<select value={personalObjective} disabled={busy} aria-describedby="tactics-personal-help"
+      onChange={e=>setPersonalObjective(e.target.value as PersonalObjective)}>
+      <option value="correction">{personalTactics.correction.label}</option>
+      <option value="refutation">{personalTactics.refutation.label}</option>
+     </select></label>
+    </div>
+    <p id="tactics-personal-help">{personalTactics[personalObjective].description} Este objetivo se aplica somente às suas partidas.</p>
+   </>}
    <div className="tactics-filters">
     <label>Tema do exercício<select value={theme} onChange={e=>setTheme(e.target.value)}><option value="">Todos os temas</option><ThemeOptions groups={groups}/></select></label>
     <label>Fase da partida<select value={phase} onChange={e=>{

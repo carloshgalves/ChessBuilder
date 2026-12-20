@@ -659,6 +659,7 @@ def session_items(source:str="",theme:str="",start:str="",end:str="",exclude:int
 class TacticsSelection(BaseModel):
     source: Literal["","personal","historical","lichess","book"] = ""
     sources: list[Literal["personal","historical","lichess","book"]] | None = Field(default=None, min_length=1, max_length=4)
+    personal_objective: Literal["correction","refutation"] | None = None
     theme: str = Field(default="", max_length=120)
     phase_name: Literal["","opening","middlegame","endgame"] = ""
     start: date | None = None
@@ -683,6 +684,10 @@ def next_tactic(body: TacticsSelection):
         sources = body.sources or ((body.source,) if body.source else ())
         sql,args = session_candidates(c,sources,body.theme,body.start.isoformat() if body.start else "",
                                       body.end.isoformat() if body.end else "",body.phase_name,True)
+        if body.personal_objective == "correction":
+            sql += " AND (t.source!='personal' OR t.kind!='refutation')"
+        elif body.personal_objective == "refutation":
+            sql += " AND (t.source!='personal' OR t.kind='refutation')"
         choice = adaptive_selection(c,c.execute(sql,args),body.difficulty,1,body.seen,sample=True)
         if not choice:
             return None

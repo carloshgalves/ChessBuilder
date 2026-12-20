@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import Board from './Board'
 import { api } from './api'
 import EvaluationBar from './EvaluationBar'
+import {personalTactics} from './personalTactics'
 import './replay.css'
 export type ExerciseItem = {
   id: number
@@ -474,6 +475,9 @@ export default function PuzzleSession({
                         ? '✓ Resolvido sem erros'
                         : '✓ Resolvido após tentativa'}
             </h2>
+            {a.item.source === 'personal' && (
+              <strong>{personalTactics[a.item.kind === 'refutation' ? 'refutation' : 'correction'].label}</strong>
+            )}
             {a.objective && (
               <strong>
                 {a.objective === 'win'
