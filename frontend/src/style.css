@@ -16,3 +16,5 @@
 
 .competitive-calendar {overflow-wrap:anywhere}
 .competitive-calendar :is(.panel,form,label,input,textarea,select,button) {min-width:0;max-width:100%;box-sizing:border-box}
+
+.competitive-calendar fieldset {margin:0;padding:0;min-width:0;border:0}

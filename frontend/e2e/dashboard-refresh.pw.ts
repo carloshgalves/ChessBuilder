@@ -15,13 +15,19 @@ test('a visão geral atualiza após uma importação sem recarregar a página', 
 
  const headers='[White "DashboardRefresh"]\n[Black "Bob"]\n[Date "2024.06.12"]\n[Result "1-0"]\n\n'
  const moves='1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. O-O Be7'
- const pgn=headers+moves+' 1-0\n\n'+headers+moves+' 6. Re1 1-0'
+ const pgn=headers.replace('1-0','0-1')+moves+' 0-1\n\n'+headers+moves+' 6. Re1 1-0'
  const response=await request.post('/api/import/pgn',{data:{pgn,username:'DashboardRefresh'}})
  expect(await response.json()).toMatchObject({added:2})
 
  await page.clock.runFor(15_000)
  await expect(total).toHaveText('1')
  await expect(timing).toContainText('1 de 1 partidas')
+ await expect(page.locator('.stat').filter({hasText:'Partidas no recorte'}).locator('strong')).toHaveText('1')
+ await expect(page.locator('.stat').filter({hasText:'Vitórias'}).locator('strong')).toHaveText('1')
+ await expect(page.locator('.stat').filter({hasText:'Derrotas'}).locator('strong')).toHaveText('0')
+ await expect(page.getByText(/pelo menos 11 meios-lances/)).toBeVisible()
+ const library=await (await request.get('/api/games?search=DashboardRefresh')).json()
+ expect(library.map((game:{result:string})=>game.result).sort()).toEqual(['0-1','1-0'])
  await expect(page).toHaveURL(base)
 })
 
