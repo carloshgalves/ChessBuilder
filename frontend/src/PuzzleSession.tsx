@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import Board from './Board'
 import { api } from './api'
 import EvaluationBar from './EvaluationBar'
+import {personalTactics} from './personalTactics'
 import './replay.css'
 export type ExerciseItem = {
   id: number
@@ -367,6 +368,18 @@ export default function PuzzleSession({
               targets={targets}
             />
           </div>
+          {a.move_feedback && (
+            <p role="status">
+              {a.move_feedback.san}:{' '}
+              {a.move_feedback.outcome === 'win'
+                ? 'Ganha'
+                : a.move_feedback.outcome === 'draw'
+                  ? 'Empata'
+                  : a.move_feedback.outcome === 'loss'
+                    ? 'Perde'
+                    : 'Resultado exato indisponível'}
+            </p>
+          )}
           <div
             className="toolbar analysis-navigation"
             aria-label="Navegação dos lances"
@@ -474,6 +487,9 @@ export default function PuzzleSession({
                         ? '✓ Resolvido sem erros'
                         : '✓ Resolvido após tentativa'}
             </h2>
+            {a.item.source === 'personal' && (
+              <strong>{personalTactics[a.item.kind === 'refutation' ? 'refutation' : 'correction'].label}</strong>
+            )}
             {a.objective && (
               <strong>
                 {a.objective === 'win'
@@ -585,18 +601,6 @@ export default function PuzzleSession({
                     ? '✓ Excelente!'
                     : 'Confira a solução e os lances que tentou.'}
           </div>
-          {a.move_feedback && (
-            <p>
-              {a.move_feedback.san}:{' '}
-              {a.move_feedback.outcome === 'win'
-                ? 'Ganha'
-                : a.move_feedback.outcome === 'draw'
-                  ? 'Empata'
-                  : a.move_feedback.outcome === 'loss'
-                    ? 'Perde'
-                    : 'Resultado exato indisponível'}
-            </p>
-          )}
           {a.completion_reason && <p role="status">{a.completion_reason}</p>}
           {a.theory && (!hideContext || !active) && <p>{a.theory}</p>}
           {hintText && <p>{hintText}</p>}

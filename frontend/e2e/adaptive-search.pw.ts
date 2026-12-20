@@ -1,9 +1,9 @@
 import {expect,test} from '@playwright/test'
 
 test('táticas exige uma origem e permite combinar partidas pessoais e de grandes mestres',async({page},testInfo)=>{
-  const requests:string[][]=[]
+  const requests:{sources:string[],personal_objective?:string}[]=[]
   await page.route('**/api/training/tactics/next',route=>{
-    requests.push(route.request().postDataJSON().sources)
+    requests.push(route.request().postDataJSON())
     return route.fulfill({json:null})
   })
   await page.goto('/?page=training')
@@ -16,20 +16,31 @@ test('táticas exige uma origem e permite combinar partidas pessoais e de grande
   const origins=(await page.getByRole('group',{name:'Origem dos exercícios'}).boundingBox())!
   expect((await start.boundingBox())!.y).toBeGreaterThan(origins.y+origins.height)
   await page.screenshot({path:testInfo.outputPath('taticas-desktop.png'),fullPage:true})
-  for(const [option,sources] of [
-    [personal,['personal']],
-    [masters,['personal','historical']],
-    [personal,['historical']],
-  ] as const){
-    await option.click()
+  const objective=page.getByLabel('Objetivo nas minhas partidas')
+  const submit=async()=>{
     await expect(start).toBeEnabled()
     await start.click()
     await expect(page.getByRole('status')).toContainText('Nenhuma posição compatível')
-    expect(requests.at(-1)).toEqual(sources)
   }
+  await expect(objective).toHaveCount(0)
+  await personal.check()
+  await expect(objective).toHaveValue('correction')
+  await expect(objective).toHaveAccessibleDescription(/antes do erro, pelo seu lado/)
+  await submit()
+  await masters.check()
+  await objective.selectOption('refutation')
+  await expect(objective).toHaveAccessibleDescription(/depois do erro, pelo lado do adversário.*somente às suas partidas/)
+  await submit()
+  await personal.uncheck()
+  await expect(objective).toHaveCount(0)
+  await submit()
+  expect(requests.map(({sources,personal_objective})=>[sources,personal_objective])).toEqual([
+    [['personal'],'correction'],
+    [['personal','historical'],'refutation'],
+    [['historical'],undefined],
+  ])
   await masters.uncheck()
   await expect(start).toBeDisabled()
-  expect(requests).toHaveLength(3)
   const theme=page.getByLabel('Tema do exercício')
   const difficulty=page.getByLabel('Dificuldade')
   await page.setViewportSize({width:800,height:844})
@@ -42,6 +53,59 @@ test('táticas exige uma origem e permite combinar partidas pessoais e de grande
   const mobileDifficulty=(await difficulty.boundingBox())!
   expect(mobileDifficulty.width).toBe(mobileTheme.width)
   expect(mobileDifficulty.x).toBe(mobileTheme.x)
+})
+
+test('o objetivo pessoal e a cor correspondem à posição, inclusive ao avançar com origens mistas',async({page})=>{
+  const before='r1bqkbnr/pppp1ppp/2n5/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR b KQkq - 3 3'
+  const after='r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4'
+  const positions=[
+    {id:1,fen:before,source:'personal',kind:'defense',turn:'black'},
+    {id:2,fen:after,source:'personal',kind:'refutation',turn:'white'},
+    {id:3,fen:before,source:'historical',kind:'historical_tactics',turn:'black'},
+  ]
+  const attempt=(id:number)=>{
+    const item=positions[id-1]
+    return {id,item,fen:item.fen,positions:[item.fen],history:[],answers:[],answer_san:[],
+      hints:0,status:'active',correct:null,legal_moves:id===2?['h5f7']:['g7g6']}
+  }
+  await page.route('**/api/training/tactics/next',route=>{
+    const query=route.request().postDataJSON()
+    if(query.personal_objective==='refutation'){
+      expect(query.sources).toEqual(['personal','historical'])
+    }
+    if(query.seen.length){
+      expect(query).toMatchObject({personal_objective:'refutation',sources:['personal','historical'],seen:[2],after:2})
+    }
+    return route.fulfill({json:{id:query.seen.length?3:query.personal_objective==='refutation'?2:1,
+      adaptive:{pool:'local',puzzle:1500,rating:1500,target:1500,samples:0}}})
+  })
+  await page.route('**/api/training/items/*/start',route=>{
+    const id=Number(new URL(route.request().url()).pathname.split('/').at(-2))
+    return route.fulfill({json:attempt(id)})
+  })
+  await page.route('**/api/training/attempts/1/skip',route=>route.fulfill({json:{...attempt(1),status:'abandoned'}}))
+  await page.route('**/api/training/attempts/2/answer',route=>route.fulfill({json:{...attempt(2),status:'passed',correct:1}}))
+  await page.goto('/?page=training')
+  await page.getByLabel('Minhas partidas',{exact:true}).check()
+  const start=page.getByRole('button',{name:'Iniciar sessão',exact:true})
+  const side=page.locator('.puzzle-side')
+  await start.click()
+  await expect(side.getByRole('heading',{name:/Pretas jogam/})).toBeVisible()
+  await expect(side.getByText('Corrigir meu erro')).toBeVisible()
+  await expect(side).not.toContainText('g6')
+  await page.getByRole('button',{name:/Encerrar treino/}).click()
+  await page.getByLabel('Objetivo nas minhas partidas').selectOption('refutation')
+  await page.getByLabel('Grandes mestres',{exact:true}).check()
+  await start.click()
+  await expect(side.getByRole('heading',{name:/Brancas jogam/})).toBeVisible()
+  await expect(side.getByText('Entender a refutação')).toBeVisible()
+  await expect(side).not.toContainText('Qxf7#')
+  const board=page.getByRole('group',{name:'Tabuleiro '+after})
+  await board.locator('[data-square="h5"]').click()
+  await board.locator('[data-square="f7"]').click()
+  await page.getByRole('button',{name:/Próximo exercício/}).click()
+  await expect(side.getByText('Partida magistral')).toBeVisible()
+  await expect(side.getByText('Entender a refutação')).toHaveCount(0)
 })
 
 test('geração e importação de táticas aguardam o início explícito da sessão',async({page})=>{
