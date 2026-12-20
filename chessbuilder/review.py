@@ -94,7 +94,13 @@ def games(source:str|None=None,speed:str|None=None,color:str|None=None,result:st
         rows=c.execute("SELECT g.id,g.source,g.played_at,g.date_uncertain,g.speed,g.white,g.black,g.white_rating,g.black_rating,g.result,g.player_color,g.opening,g.eco,"+game_status_sql()+" AS analysis_status FROM games g"+where+" ORDER BY g.played_at DESC,g.id DESC LIMIT ? OFFSET ?",(*args,limit,offset))
         return perspectives(c,rows,account_id)
 
-def line(board,pv):
+def position_status(board):
+    outcome=board.outcome()
+    return {"turn":"white" if board.turn else "black","check":board.is_check(),
+            "result":outcome.result() if outcome else None,
+            "termination":outcome.termination.name if outcome else None}
+
+def line(board,pv,*,include_position=False):
     b=board.copy()
     result=[]
     for uci in pv:
@@ -104,7 +110,10 @@ def line(board,pv):
             break
         if move not in b.legal_moves: break
         san=b.san(move);b.push(move)
-        result.append({"uci":uci,"san":san,"fen":b.fen()})
+        step={"uci":uci,"san":san,"fen":b.fen()}
+        if include_position:
+            step["position"]=position_status(b)
+        result.append(step)
     return result
 
 @router.get("/games/{game_id}")
@@ -126,6 +135,7 @@ def detail(game_id:int,job_id:int|None=None):
     from chessbuilder.tactics import diagnose,phase
     from chessbuilder.strategy import diagnose_strategy
     board=chess.Board(game["initial_fen"])
+    initial_position=position_status(board)
     for move in moves:
         a=analyses.get(move["ply"])
         if a and a.get("perspective")!=move["color"]:a=None
@@ -135,13 +145,14 @@ def detail(game_id:int,job_id:int|None=None):
             move["metrics"]=metrics(a)
             move["diagnosis"]=diagnose(board,chess.Move.from_uci(move["uci"]),a)
             move["strategy"]=diagnose_strategy(board,chess.Move.from_uci(move["uci"]),a)
-            move["best_line"]=line(board,a["best"]["pv"])
-            move["played_line"]=line(board,a["played"]["pv"])
-            move["variations"]=[line(board,v["pv"]) for v in a["alternatives"]]
+            move["best_line"]=line(board,a["best"]["pv"],include_position=True)
+            move["played_line"]=line(board,a["played"]["pv"],include_position=True)
+            move["variations"]=[line(board,v["pv"],include_position=True) for v in a["alternatives"]]
         board.push_uci(move["uci"])
+        move["position"]=position_status(board)
     from chessbuilder.historical_metadata import event_metadata
     metadata=event_metadata(None,game["pgn"],game["white"],game["black"],game["played_at"])
-    return {"game":{**{k:game[k] for k in game.keys() if k!="pgn"},"event":metadata["event"],"year":metadata["year"]},"moves":moves,"job":dict(job) if job else None,"available_jobs":available,"metrics":summarize((m["analysis"] for m in moves if m["analysis"]),moves),"metric_version":METRIC_VERSION,"timing":timing,"coverage":{"saved":len(analyses),"total":len(moves),"status":"no_moves" if not moves else "complete" if len(analyses)==len(moves) else "partial" if analyses else "unanalysed"},"active_job":dict(active) if active else None,"latest_job":dict(latest) if latest else None}
+    return {"game":{**{k:game[k] for k in game.keys() if k!="pgn"},"event":metadata["event"],"year":metadata["year"]},"moves":moves,"initial_position":initial_position,"job":dict(job) if job else None,"available_jobs":available,"metrics":summarize((m["analysis"] for m in moves if m["analysis"]),moves),"metric_version":METRIC_VERSION,"timing":timing,"coverage":{"saved":len(analyses),"total":len(moves),"status":"no_moves" if not moves else "complete" if len(analyses)==len(moves) else "partial" if analyses else "unanalysed"},"active_job":dict(active) if active else None,"latest_job":dict(latest) if latest else None}
 
 @router.get("/games/{game_id}/pgn",response_class=PlainTextResponse)
 def export(game_id:int):
