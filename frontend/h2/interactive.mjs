@@ -24,7 +24,7 @@ const actions = [
 const tool = {
   name: 'board',
   description:
-    'Use a aplicação. observe mostra tela e árvore. click por nome acessível exato de botão, link por nome exato se disponível, expand por título de seção, toggle por rótulo de caixa, fill por rótulo, pgn preenche somente o PGN de treino, square por casa, key seta, scroll em pixels, select por rótulo e valor, restart reinicia app e navegador preservando dados. index começa em zero.',
+    'Use a aplicação. observe mostra tela e árvore. click por nome acessível exato de botão, link por nome exato se disponível, expand por título de seção, toggle por rótulo de caixa, fill por rótulo, pgn preenche somente o PGN de treino, square por casa, key seta, scroll em pixels, select por nome do controle e opção visível ou valor, restart reinicia app e navegador preservando dados. index começa em zero.',
   inputSchema: {
     type: 'object',
     additionalProperties: false,
@@ -72,9 +72,20 @@ async function interact({ action, name = '', value = '', index = 0 }) {
       case 'fill':
         await input.fill(value)
         break
-      case 'select':
-        await input.selectOption(value)
+      case 'select': {
+        const select = h4 ? page.getByRole('combobox', { name, exact: true }).nth(index) : input
+        if (!h4) {
+          await select.selectOption(value)
+          break
+        }
+        const option = await select.evaluate((element, choice) =>
+          Array.from(element.options).find(item =>
+            item.value === choice || item.label.trim() === choice
+          )?.value ?? null, value)
+        if (option === null) throw Error('Opção indisponível')
+        await select.selectOption(option)
         break
+      }
       case 'pgn':
         await page.getByLabel('PGN', { exact: true }).fill(pgn)
         break
