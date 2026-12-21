@@ -92,3 +92,12 @@ jobs:
           CHESSBUILDER_SYZYGY_DIR: ''
       - name: H4 responsive layout and contrast
         run: node frontend/h4/layout.mjs "${{ runner.temp }}/h4-layout"
+      - name: Upload H4 visual evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: h4-browser-evidence
+          path: |
+            ${{ runner.temp }}/h4-e7
+            ${{ runner.temp }}/h4-layout
+          if-no-files-found: ignore

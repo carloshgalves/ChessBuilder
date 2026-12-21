@@ -39,12 +39,17 @@ with connect() as c:
         insert_item(c, 'personal', None, None, None, board, kind, [theme],
                     [['e2e4', 'e7e5', 'g1f3']], {'mode': 'line', 'played': 'd2d4'},
                     None, key)
+    c.execute("UPDATE training_items SET created_at='2026-12-01T12:00:00+00:00'")
 `)
   await go()
   await lab.page.getByLabel('Minhas partidas', {exact: true}).check()
   await lab.page.getByLabel('Objetivo nas minhas partidas').selectOption('correction')
   await lab.page.getByLabel('Tema do exercício').selectOption('fork')
   await lab.page.getByLabel('Dificuldade').selectOption('hard')
+  await lab.page.getByLabel('Fase da partida').selectOption('opening')
+  await lab.page.getByText('Filtrar por data',{exact:true}).click()
+  await lab.page.getByLabel('De',{exact:true}).fill('2026-12-01')
+  await lab.page.getByLabel('Até',{exact:true}).fill('2026-12-02')
   await button('Iniciar sessão').click()
   await button('Dica').waitFor()
   const wrong = await move('d2d4')
@@ -89,7 +94,7 @@ with connect() as c:
   await button('Próximo exercício →').click()
   assert.deepEqual((await request).postDataJSON(), {
     sources: ['personal'], personal_objective: 'correction', theme: 'fork',
-    phase_name: '', difficulty: 'hard', start: null, end: null,
+    phase_name: 'opening', difficulty: 'hard', start: '2026-12-01', end: '2026-12-02',
     seen: [partial.item.id], after: partial.id,
   })
   const next = await (await start).json()

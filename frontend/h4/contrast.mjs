@@ -35,7 +35,7 @@ export async function contrast(page, state) {
     const coordinates = document.querySelectorAll('.cb-board :is(.rank-label,.file-label)')
     for (const el of [...coordinates].filter(visible)) {
       const style = getComputedStyle(el)
-      pairs.push(compare('Coordenadas do tabuleiro', style.color, style.backgroundColor, 4.5))
+      pairs.push(compare('Coordenadas do tabuleiro', style.color, style.backgroundColor.startsWith('rgb(') ? style.backgroundColor : surface(el), 4.5))
     }
     const focus = document.activeElement
     if (focus?.matches('main :focus-visible')) {

@@ -9,6 +9,7 @@ const out=process.argv[2]??fs.mkdtempSync(join(tmpdir(),'chessbuilder-h4-layout-
 const failures=[]
 fs.mkdirSync(out,{recursive:true})
 const pages=['dashboard','import','library','review','analysis','coach','training','woodpecker','repertoire','endgames','historical','models','books','profile','tournaments']
+const boardPages=new Set(['review','repertoire','endgames','models'])
 for(const mobile of [true,false]){
  const report=[]
  const lab=new Lab('H4-layout','H4','Consistência transversal')
@@ -21,6 +22,7 @@ for(const mobile of [true,false]){
    const query=module==='review'?'game='+game.id+'&ply=7':'page='+module
    await lab.page.goto(lab.origin+'/?'+query)
    await lab.page.locator('main').waitFor()
+   if(boardPages.has(module))await lab.page.locator('main .cb-board').first().waitFor()
    await lab.page.waitForLoadState('networkidle')
    const record=await lab.page.evaluate(()=>{
     const main=document.querySelector('main')
