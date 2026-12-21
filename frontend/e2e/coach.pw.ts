@@ -57,7 +57,7 @@ test('retoma o plano salvo e respeita links explícitos para outras sessões', a
   route.fulfill({json:{...attempt,id:302,item:{...attempt.item,id:202}}}))
 
  await page.goto('/?page=coach')
- const objective = page.getByLabel('Objetivo',{exact:true})
+ const objective = page.getByRole('combobox',{name:'Objetivo',exact:true})
  const mount = page.getByRole('button',{name:'Montar plano'})
  const resume = page.getByRole('button',{name:'Retomar treino'})
  const identity = page.locator('#coach-session').getByText(/^Sessão #/)
