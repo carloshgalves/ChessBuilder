@@ -16,11 +16,15 @@ def test_pgn_and_dedup(tmp_path,monkeypatch):
 def test_chess_com_fixture(tmp_path,monkeypatch):
     monkeypatch.setenv("CHESSBUILDER_DATA_DIR",str(tmp_path));migrate()
     url="https://api.chess.com/pub/player/alice/games/2024/01"
+    requests=[]
     def handle(r):
+        requests.append(str(r.url))
         return httpx.Response(200,json={"archives":[url]} if str(r.url).endswith("archives") else {"games":[{"pgn":PGN,"url":"https://www.chess.com/game/live/1","time_class":"rapid","rules":"chess"}]})
     with httpx.Client(transport=httpx.MockTransport(handle)) as client:
         assert sync("chess.com","alice",client)["added"]==1
-        assert sync("chess.com","alice",client)["added"]==0
+        requests.clear()
+        assert sync("chess.com","alice",client)=={"added":0,"skipped":0,"excluded":0,"errors":[]}
+        assert requests==["https://api.chess.com/pub/player/alice/games/archives"]
 
 def test_lichess_fixture(tmp_path,monkeypatch):
     import json

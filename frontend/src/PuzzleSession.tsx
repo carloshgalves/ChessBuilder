@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import Board from './Board'
 import { api } from './api'
 import EvaluationBar from './EvaluationBar'
+import {personalTactics} from './personalTactics'
 import './replay.css'
 export type ExerciseItem = {
   id: number
@@ -59,7 +60,13 @@ type Attempt = {
 export type Tactic = {id:number,adaptive:{pool:'local'|'lichess',puzzle:number,rating:number,target:number,samples:number}}
 type Props = {
   ids: number[]
-  continuous?: {first:Tactic,next:(seen:number[],after:number)=>Promise<Tactic|null>}
+  continuous?: {
+    first:Tactic
+    seen:number[]
+    attemptId?:number
+    next:(seen:number[],after:number)=>Promise<Tactic|null>
+    checkpoint?:(current:Tactic,seen:number[],attemptId:number)=>void
+  }
   mode?: 'cycle' | 'session' | 'free'
   contextId?: number
   hideContext?: boolean
@@ -85,10 +92,10 @@ export default function PuzzleSession({
   onExit,
   exitLabel = 'Voltar',
 }: Props) {
-  const [picked,setPicked]=useState(ids)
+  const [picked,setPicked]=useState(continuous?.seen??ids)
   const [tactic,setTactic]=useState(continuous?.first)
   const total=ids.length
-  const [index, setIndex] = useState(0),
+  const [index, setIndex] = useState(continuous ? continuous.seen.length - 1 : 0),
     [a, setA] = useState<Attempt>(),
     [selected, setSelected] = useState(''),
     [hintFrom, setHintFrom] = useState(''),
@@ -127,7 +134,7 @@ export default function PuzzleSession({
       method: 'POST',
       body: body ? JSON.stringify(body) : undefined,
     })
-  async function open(i: number, id=ids[i]) {
+  async function open(i: number, id=ids[i], attemptId?:number, checkpoint?:(id:number)=>void) {
     if (!id) return
     const path =
       mode === 'cycle'
@@ -135,7 +142,10 @@ export default function PuzzleSession({
         : mode === 'session'
           ? '/coach/sessions/' + contextId + '/items/' + id + '/start'
           : '/training/items/' + id + '/start'
-    const x = await post<Attempt>(path)
+    const x = attemptId
+      ? await api<Attempt>('/training/items/' + id + '/attempts/' + attemptId)
+      : await post<Attempt>(path)
+    checkpoint?.(x.id)
     setA(timed && x.status === 'active' && !x.clock
       ? await post<Attempt>('/training/attempts/' + x.id + '/clock', {minutes})
       : x)
@@ -150,7 +160,10 @@ export default function PuzzleSession({
     setPromotions([])
   }
   useEffect(() => {
-    if (ids.length) void act(() => open(0))
+    if (ids.length) void act(() => open(continuous ? continuous.seen.length - 1 : 0, ids[0], continuous?.attemptId,
+      attemptId => {
+        if (continuous) continuous.checkpoint?.(continuous.first, picked, attemptId)
+      }))
   }, [ids.join(','), mode, contextId])
   async function advance(){
     if(!a||a.status==='active')return
@@ -161,9 +174,10 @@ export default function PuzzleSession({
     }
     const next=await continuous.next(picked,a.id)
     if(!next){onDone?.();return}
-    await open(index+1,next.id)
+    const seen=[...picked,next.id]
+    await open(index+1,next.id,undefined,attemptId=>continuous.checkpoint?.(next,seen,attemptId))
     setTactic(next)
-    setPicked(previous=>[...previous,next.id])
+    setPicked(seen)
   }
   function stop(){
     if(!continuous||!a||a.status!=='active'){onExit?.();return}
@@ -367,6 +381,18 @@ export default function PuzzleSession({
               targets={targets}
             />
           </div>
+          {cursor === null && solutionLine === null && a.move_feedback && (
+            <p role="status">
+              {a.move_feedback.san}:{' '}
+              {a.move_feedback.outcome === 'win'
+                ? 'Ganha'
+                : a.move_feedback.outcome === 'draw'
+                  ? 'Empata'
+                  : a.move_feedback.outcome === 'loss'
+                    ? 'Perde'
+                    : 'Resultado exato indisponível'}
+            </p>
+          )}
           <div
             className="toolbar analysis-navigation"
             aria-label="Navegação dos lances"
@@ -474,6 +500,9 @@ export default function PuzzleSession({
                         ? '✓ Resolvido sem erros'
                         : '✓ Resolvido após tentativa'}
             </h2>
+            {a.item.source === 'personal' && (
+              <strong>{personalTactics[a.item.kind === 'refutation' ? 'refutation' : 'correction'].label}</strong>
+            )}
             {a.objective && (
               <strong>
                 {a.objective === 'win'
@@ -585,20 +614,9 @@ export default function PuzzleSession({
                     ? '✓ Excelente!'
                     : 'Confira a solução e os lances que tentou.'}
           </div>
-          {a.move_feedback && (
-            <p>
-              {a.move_feedback.san}:{' '}
-              {a.move_feedback.outcome === 'win'
-                ? 'Ganha'
-                : a.move_feedback.outcome === 'draw'
-                  ? 'Empata'
-                  : a.move_feedback.outcome === 'loss'
-                    ? 'Perde'
-                    : 'Resultado exato indisponível'}
-            </p>
-          )}
           {a.completion_reason && <p role="status">{a.completion_reason}</p>}
           {a.theory && (!hideContext || !active) && <p>{a.theory}</p>}
+          {continuous?.checkpoint && a.hints > 0 && <p>Dicas usadas: {a.hints}</p>}
           {hintText && <p>{hintText}</p>}
           {error && <p role="alert">{error}</p>}
           {active ? (
@@ -609,9 +627,11 @@ export default function PuzzleSession({
                   void act(async () => {
                     const h = await post<{
                       hint: string
+                      hints: number
                       from?: string
                       to?: string
                     }>('/training/attempts/' + a.id + '/hint')
+                    setA({...a,hints:h.hints})
                     setHintText(h.hint)
                     setHintFrom(h.from || '')
                     setHintTo(h.to || '')

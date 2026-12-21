@@ -115,3 +115,34 @@ test('Finais encontra o material de Korchnoi e permite jogar a posição',async(
  await page.goBack()
  await expect(themes).toHaveValue('bishop_knight_vs_knights')
 })
+
+for(const width of [390,1440]){
+ test(`Partidas modelo mostra os filtros e o tabuleiro em ${width}px`,async({page})=>{
+  await page.setViewportSize({width,height:width===390?844:900})
+  await page.goto('/?page=models&topic=mix')
+  const filters=[
+   ['Tema da posição','mix','Combinação saudável'],
+   ['Fase','any','Todas as fases'],
+   ['Abertura','','Todas as aberturas'],
+   ['Acervo','masters','Grandes mestres e campeões'],
+   ['Cor do modelo','','Ambas as cores'],
+   ['Jogador modelo','','Todos os jogadores'],
+  ]
+  await expect(page.getByRole('combobox',{name:'Tema da posição',exact:true})).toBeEnabled()
+  for(const [label,value,text] of filters){
+   const select=page.getByRole('combobox',{name:label,exact:true})
+   await expect(select).toHaveValue(value)
+   const display=select.locator('..').locator('span[aria-hidden=true]')
+   await expect(display).toHaveText(text)
+   await expect(display).toBeVisible()
+   expect(await display.evaluate(e=>{
+    const textRange=document.createRange()
+    textRange.selectNodeContents(e)
+    const box=e.parentElement!.getBoundingClientRect()
+    return [...textRange.getClientRects()].every(r=>r.left>=box.left && r.right<=box.right && r.bottom<=box.bottom)
+   })).toBe(true)
+  }
+  await expect(page.locator('.model-position .board')).toBeInViewport({ratio:width===390?1:.5})
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+ })
+}

@@ -1,4 +1,4 @@
-import {useEffect,useRef,useState} from 'react'
+import {useEffect,useRef,useState,type ComponentProps} from 'react'
 import Board,{squares} from './Board'
 import Bots from './Bots'
 import type {BotGame} from './Bots'
@@ -38,7 +38,7 @@ const endgameMaterial={
  ...Object.fromEntries(topics.endgame.map(([key,label])=>[key,label])),
 }
 const plans=Object.fromEntries([...topics.middlegame,...topics.endgame].map(([key,,plan])=>[key,plan]))
-const phases=['any','opening','middlegame','endgame']
+const phaseOptions:Record<string,string>={any:'Todas as fases',opening:'Abertura',middlegame:'Meio-jogo',endgame:'Finais'}
 const counterplans:Record<string,string>={
  hanging_pawns:'Procure pressionar a dupla com as peças. Se um peão avançar, examine a casa que ele deixou e se o outro peão pode ser bloqueado.',
  isolated_queen_pawn:'Tente ocupar a casa à frente do peão isolado e dobrar a pressão sobre a coluna d. Antes de trocar peças, verifique se o peão pode avançar.',
@@ -64,13 +64,22 @@ function modelSquares(fen:string,color:Color,topic:string){
  })
 }
 
+function ModelFilter({label,selectedLabel,...select}:ComponentProps<'select'>&{label:string,selectedLabel:string}){
+ return <label>{label}
+  <span className="model-select">
+   <span aria-hidden="true">{selectedLabel}</span>
+   <select aria-label={label} {...select}/>
+  </span>
+ </label>
+}
+
 export default function ThematicGames({mode}:{mode:Mode}){
  const [initial]=useState(()=>new URLSearchParams(location.search))
  const explorer=mode==='library'
  const {catalog,catalogError}=useThemeCatalog(mode!=='opening')
  const [ofPhase,setOfPhase]=useState(()=>{
   const value=initial.get('phase')??'any'
-  return phases.includes(value)?value:'any'
+  return Object.hasOwn(phaseOptions,value)?value:'any'
  }),[opening,setOpening]=useState(initial.get('opening')||'')
  const [queueMessage,setQueueMessage]=useState(''),[queueing,setQueueing]=useState(false)
  const groups:ThemeGroups=mode==='endgame'?{
@@ -186,26 +195,26 @@ export default function ThematicGames({mode}:{mode:Mode}){
    {explorer?<h1>Partidas modelo</h1>:<h2>{mode==='endgame'?'Partidas modelo de finais':'Partidas modelo'}</h2>}
    {mode==='opening'&&<p>{line}</p>}
   </div>
-  <div className={'model-filters'+(mode==='opening'?' model-filters-line':'')}>
-   {mode!=='opening'&&<label>Tema da posição<select value={currentTopic} disabled={starting||!catalog} onChange={e=>{setTopic(e.target.value);setPlayer('');reset()}}>
-    <ThemeOptions groups={groups}/></select></label>}
+  <div className={'model-filters'+(mode==='opening'?' model-filters-line':explorer?' model-filters-explorer':'')}>
+   {mode!=='opening'&&<ModelFilter label="Tema da posição" selectedLabel={labels[currentTopic]??'Carregando…'} value={currentTopic} disabled={starting||!catalog} onChange={e=>{setTopic(e.target.value);setPlayer('');reset()}}>
+    <ThemeOptions groups={groups}/></ModelFilter>}
    {explorer&&<>
-    <label>Fase<select aria-label="Fase" value={ofPhase} onChange={e=>{setOfPhase(e.target.value);setPlayer('');reset()}}>
-     <option value="any">Todas as fases</option><option value="opening">Abertura</option><option value="middlegame">Meio-jogo</option><option value="endgame">Finais</option>
-    </select></label>
-    <label>Abertura<select value={opening} onChange={e=>{setOpening(e.target.value);setPlayer('');reset()}}>
+    <ModelFilter label="Fase" selectedLabel={phaseOptions[ofPhase]} value={ofPhase} onChange={e=>{setOfPhase(e.target.value);setPlayer('');reset()}}>
+     {Object.entries(phaseOptions).map(([value,label])=><option key={value} value={value}>{label}</option>)}
+    </ModelFilter>
+    <ModelFilter label="Abertura" selectedLabel={catalog?.openings.find(o=>o.key===opening)?.name??'Todas as aberturas'} value={opening} onChange={e=>{setOpening(e.target.value);setPlayer('');reset()}}>
      <option value="">Todas as aberturas</option>{catalog?.openings.map(o=><option key={o.key} value={o.key}>{o.name}</option>)}
-    </select></label>
+    </ModelFilter>
    </>}
-   <label>Acervo<select aria-label="Acervo" value={scope} disabled={starting} onChange={e=>{setScope(e.target.value);setPlayer('');reset()}}>
+   <ModelFilter label="Acervo" selectedLabel={scopes[scope as keyof typeof scopes]} value={scope} disabled={starting} onChange={e=>{setScope(e.target.value);setPlayer('');reset()}}>
     {allowedScopes.map(([key,name])=><option key={key} value={key}>{name}</option>)}
-   </select></label>
-   <label>Cor do modelo<select value={color} disabled={starting} onChange={e=>{setColor(e.target.value);setPlayer('');reset()}}><option value="">Ambas as cores</option><option value="white">Brancas</option><option value="black">Pretas</option></select></label>
-   <label>Jogador modelo<select value={player} disabled={!data||starting} onChange={e=>{setPlayer(e.target.value);reset()}}><option value="">Todos os jogadores</option>{(data?.players||(player?[player]:[])).map(p=><option key={p}>{p}</option>)}</select></label>
+   </ModelFilter>
+   <ModelFilter label="Cor do modelo" selectedLabel={color?colorName[color as Color]:'Ambas as cores'} value={color} disabled={starting} onChange={e=>{setColor(e.target.value);setPlayer('');reset()}}><option value="">Ambas as cores</option><option value="white">Brancas</option><option value="black">Pretas</option></ModelFilter>
+   <ModelFilter label="Jogador modelo" selectedLabel={player||'Todos os jogadores'} value={player} disabled={!data||starting} onChange={e=>{setPlayer(e.target.value);reset()}}><option value="">Todos os jogadores</option>{(data?.players||(player?[player]:[])).map(p=><option key={p}>{p}</option>)}</ModelFilter>
   </div>
   {catalogError&&<p role="alert">{catalogError}</p>}
-  {(explorer||catalog?.engine_only.includes(currentTopic))&&<div className="toolbar">
-   {currentTopic!=='fortress'&&<button disabled={queueing} onClick={()=>void queueAnalysis()}>Analisar até 5 partidas do recorte com Stockfish</button>}
+  {(explorer||catalog?.engine_only.includes(currentTopic))&&<div className="toolbar model-search-actions">
+   {currentTopic!=='fortress'&&<button disabled={queueing} onClick={()=>void queueAnalysis()}>Analisar até 5 com Stockfish</button>}
    <button onClick={()=>setRetry(n=>n+1)}>Atualizar busca</button>
    {currentTopic==='fortress'?<span>Este tema usa empates confirmados pelas tabelas de finais locais.</span>:
     catalog?.engine_only.includes(currentTopic)&&<span>Este tema usa análises do Stockfish ou tabelas de finais.</span>}

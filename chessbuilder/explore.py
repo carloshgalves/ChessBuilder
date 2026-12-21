@@ -6,7 +6,7 @@ from pydantic import BaseModel,Field
 from typing import Literal
 from chessbuilder.db import connect
 from chessbuilder.engine import ENGINE_SEARCH_LOCK,Settings,executable,identity,search
-from chessbuilder.review import line
+from chessbuilder.review import line,position_status
 
 router=APIRouter(prefix="/api/explore")
 
@@ -41,12 +41,11 @@ def reconstruct(body):
     return b,root,played
 
 def view(b,root,played):
-    outcome=b.outcome()
-    return {"fen":b.fen(),"root_fen":root,"line":played,"turn":"white" if b.turn else "black",
-        "legal_moves":[] if outcome else [m.uci() for m in b.legal_moves],
-        "check":b.is_check(),"result":outcome.result() if outcome else None,
-        "termination":outcome.termination.name if outcome else None,
-        "can_claim_draw":b.can_claim_draw() if not outcome else False}
+    status=position_status(b)
+    terminal=status["result"] is not None
+    return {"fen":b.fen(),"root_fen":root,"line":played,**status,
+        "legal_moves":[] if terminal else [m.uci() for m in b.legal_moves],
+        "can_claim_draw":b.can_claim_draw() if not terminal else False}
 
 @router.post("/position")
 def position(body:Position):

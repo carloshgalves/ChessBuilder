@@ -340,7 +340,7 @@ def select_plan(c,body,day):
 def session_state(c,sid):
     s=c.execute("SELECT * FROM coach_sessions WHERE id=?",(sid,)).fetchone()
     if not s:raise HTTPException(404,"Sessão não encontrada")
-    rows=c.execute("""SELECT si.*,a.status,a.correct,a.hints,t.active FROM coach_session_items si JOIN training_items t ON t.id=si.item_id LEFT JOIN training_attempts a ON a.id=si.attempt_id WHERE si.session_id=? ORDER BY si.ordinal""",(sid,)).fetchall()
+    rows=c.execute("""SELECT si.*,a.status,a.correct,a.hints,t.active,t.source,t.kind FROM coach_session_items si JOIN training_items t ON t.id=si.item_id LEFT JOIN training_attempts a ON a.id=si.attempt_id WHERE si.session_id=? ORDER BY si.ordinal""",(sid,)).fetchall()
     retired=sum(not r["active"] and r["attempt_id"] is None for r in rows)
     return {"id":sid,"day":s["day"],"completed_at":s["completed_at"],"plan":json.loads(s["plan"]),"items":[dict(r) for r in rows],"completed_items":sum(r["status"] in ("passed","failed","abandoned") for r in rows),"retired_items":retired}
 

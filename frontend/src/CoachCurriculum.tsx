@@ -56,13 +56,14 @@ function DayBlocks({blocks,label,today,exerciseLabel,start,busy}:{blocks:Block[]
 
 const dayLabel=(day:string)=>new Intl.DateTimeFormat('pt-BR',{weekday:'short',day:'numeric',month:'short',timeZone:'UTC'}).format(new Date(day+'T12:00:00Z'))
 
-export default function CoachCurriculum({label,onSession}:{label:(theme:string)=>string,onSession:(id:number)=>Promise<void>}){
+export default function CoachCurriculum({label,onSession,sessionBusy}:{label:(theme:string)=>string,onSession:(id:number)=>Promise<void>,sessionBusy:boolean}){
  const [preferences,setPreferences]=useState<Preferences>()
  const [curriculum,setCurriculum]=useState<Curriculum>()
+ const [prepared,setPrepared]=useState<'ready'|'empty'>()
  const [weeks,setWeeks]=useState(1),[dirty,setDirty]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('')
  useEffect(()=>{let live=true;api<Preferences>('/coach/preferences').then(p=>{if(live)setPreferences(p)}).catch(e=>{if(live)setError(String(e))});return()=>{live=false}},[])
  useEffect(()=>{let live=true;setCurriculum(undefined);api<Curriculum>('/coach/curriculum?weeks='+weeks).then(c=>{if(live)setCurriculum(c)}).catch(e=>{if(live)setError(String(e))});return()=>{live=false}},[weeks])
- function update(patch:Partial<Preferences>){setPreferences(p=>p?{...p,...patch}:p);setDirty(true);setNotice('')}
+ function update(patch:Partial<Preferences>){setPreferences(p=>p?{...p,...patch}:p);setDirty(true);setNotice('');setPrepared(undefined)}
  async function save(event:React.FormEvent){
   event.preventDefault();if(!preferences||busy)return
   setBusy(true);setError('');setNotice('')
@@ -70,9 +71,9 @@ export default function CoachCurriculum({label,onSession}:{label:(theme:string)=
   catch(e){setError(String(e))}finally{setBusy(false)}
  }
  async function start(day:string){
-  if(busy||dirty)return
-  setBusy(true);setError('')
-  try{const session=await api<{id:number,items:unknown[]}>('/coach/curriculum/start',{method:'POST',body:JSON.stringify({day})});await onSession(session.id);setNotice(session.items.length?'Sessão pronta no Plano de hoje, abaixo.':'Ainda não há exercícios disponíveis para esta sessão. Analise partidas ou importe exercícios para os temas recomendados.')}
+  if(busy||dirty||sessionBusy)return
+  setBusy(true);setError('');setNotice('');setPrepared(undefined)
+  try{const session=await api<{id:number,items:unknown[]}>('/coach/curriculum/start',{method:'POST',body:JSON.stringify({day})});await onSession(session.id);setPrepared(session.items.length?'ready':'empty')}
   catch(e){setError(String(e))}finally{setBusy(false)}
  }
  return <section className="panel coach-curriculum" aria-label="Plano adaptativo">
@@ -95,6 +96,8 @@ export default function CoachCurriculum({label,onSession}:{label:(theme:string)=
    </fieldset>
   </form>:<p>Carregando disponibilidade…</p>}
   {notice&&<p role="status">{notice}</p>}
+  {prepared==='ready'&&<p role="status">Sessão pronta. <a href="#coach-session">Ir para o treino preparado</a></p>}
+  {prepared==='empty'&&<p role="status">Ainda não há exercícios para esta sessão. <a href="?page=analysis">Analise suas partidas</a> ou <a href="?page=training">acesse o acervo de exercícios</a>.</p>}
   {dirty&&<p role="status">Salve as alterações para atualizar o ciclo e iniciar o treino.</p>}
   <div className="toolbar"><h3>Ciclo de estudo</h3><label>Visualizar ciclo<select value={weeks} disabled={busy} onChange={e=>setWeeks(Number(e.target.value))}><option value={1}>Uma semana</option><option value={4}>Quatro semanas</option></select></label></div>
   {curriculum?<>
@@ -104,7 +107,7 @@ export default function CoachCurriculum({label,onSession}:{label:(theme:string)=
    {!!curriculum.priorities.length&&<p>Temas observados: {curriculum.priorities.slice(0,3).map(p=>label(p.theme)+' ('+p.opportunities+' oportunidades · '+speedLabel(p.speed)+')').join('; ')}.</p>}
    <ol className="coach-calendar">{curriculum.days.map(day=><li key={day.day} className={day.rest?'coach-rest':''} aria-current={day.day===curriculum.today?'date':undefined}>
     <div className="coach-calendar-title"><strong><time dateTime={day.day}>{dayLabel(day.day)}</time>{day.day===curriculum.today?' · Hoje':''}</strong><span>{day.rest?'Descanso':day.minutes+' min'}</span></div>
-    {!day.rest&&<><h4>{day.focus}</h4>{day.exercise_minutes>0&&<small>Tática: {methods[day.method]??day.method}{day.theme?' · '+label(day.theme):''}{day.phase?' · '+phaseLabel(day.phase):''}</small>}<DayBlocks blocks={day.blocks} label={label} today={day.day===curriculum.today} busy={busy||dirty} exerciseLabel="Preparar treino de hoje" start={()=>void start(day.day)}/>{day.day!==curriculum.today&&<small>Previsão · recalibrada no dia do treino</small>}</>}
+    {!day.rest&&<><h4>{day.focus}</h4>{day.exercise_minutes>0&&<small>Tática: {methods[day.method]??day.method}{day.theme?' · '+label(day.theme):''}{day.phase?' · '+phaseLabel(day.phase):''}</small>}<DayBlocks blocks={day.blocks} label={label} today={day.day===curriculum.today} busy={busy||dirty||sessionBusy} exerciseLabel="Preparar treino de hoje" start={()=>void start(day.day)}/>{day.day!==curriculum.today&&<small>Previsão · recalibrada no dia do treino</small>}</>}
    </li>)}</ol>
    <details><summary>Como acompanhar a evolução</summary><p>Acertos nos exercícios, retenção e aplicação em partidas são medidas distintas. A comparação depende do número de oportunidades e de partidas, sem garantir ganho de rating.</p>{curriculum.checkpoints.map((point,index)=><p key={index}><strong>{horizons[point.horizon]??point.horizon}</strong> · {point.instructions}</p>)}</details>
    <details><summary>Fundamentos pedagógicos</summary><p>A distribuição por fase de rating sintetiza métodos de treinadores; os percentuais são uma heurística do produto, não uma prescrição publicada por eles.</p><ul>{curriculum.sources.map(source=><li key={source.work}><strong>{source.author}</strong>, <cite>{source.work}</cite>: {source.used_for}</li>)}</ul></details>

@@ -1,0 +1,562 @@
+{
+  "before": {
+    "390": [
+      {
+        "module": "dashboard",
+        "width": 390,
+        "overflow": 46,
+        "board": 0,
+        "outside": 0,
+        "cropped": [],
+        "alerts": []
+      },
+      {
+        "module": "import",
+        "width": 390,
+        "overflow": 0,
+        "board": 0,
+        "outside": 0,
+        "cropped": [],
+        "alerts": []
+      },
+      {
+        "module": "library",
+        "width": 390,
+        "overflow": 0,
+        "board": 0,
+        "outside": 0,
+        "cropped": [],
+        "alerts": []
+      },
+      {
+        "module": "review",
+        "width": 390,
+        "overflow": 0,
+        "board": 1,
+        "outside": 0,
+        "cropped": [],
+        "alerts": []
+      },
+      {
+        "module": "analysis",
+        "width": 390,
+        "overflow": 0,
+        "board": 0,
+        "outside": 0,
+        "cropped": [],
+        "alerts": []
+      },
+      {
+        "module": "coach",
+        "width": 390,
+        "overflow": 0,
+        "board": 0,
+        "outside": 0,
+        "cropped": [],
+        "alerts": []
+      },
+      {
+        "module": "training",
+        "width": 390,
+        "overflow": 0,
+        "board": 0,
+        "outside": 0,
+        "cropped": [],
+        "alerts": []
+      },
+      {
+        "module": "woodpecker",
+        "width": 390,
+        "overflow": 0,
+        "board": 0,
+        "outside": 0,
+        "cropped": [],
+        "alerts": []
+      },
+      {
+        "module": "repertoire",
+        "width": 390,
+        "overflow": 0,
+        "board": 1,
+        "outside": 0,
+        "cropped": [],
+        "alerts": []
+      },
+      {
+        "module": "endgames",
+        "width": 390,
+        "overflow": 0,
+        "board": 1,
+        "outside": 0,
+        "cropped": [],
+        "alerts": []
+      },
+      {
+        "module": "historical",
+        "width": 390,
+        "overflow": 0,
+        "board": 0,
+        "outside": 0,
+        "cropped": [],
+        "alerts": []
+      },
+      {
+        "module": "models",
+        "width": 390,
+        "overflow": 0,
+        "board": 1,
+        "outside": 0,
+        "cropped": [
+          "Combinação saudável",
+          "Todas as aberturas",
+          "Grandes mestres e campeões",
+          "Ambas as cores",
+          "Todos os jogadores"
+        ],
+        "alerts": []
+      },
+      {
+        "module": "books",
+        "width": 390,
+        "overflow": 0,
+        "board": 0,
+        "outside": 0,
+        "cropped": [],
+        "alerts": []
+      },
+      {
+        "module": "profile",
+        "width": 390,
+        "overflow": 0,
+        "board": 0,
+        "outside": 0,
+        "cropped": [],
+        "alerts": []
+      },
+      {
+        "module": "tournaments",
+        "width": 390,
+        "overflow": 0,
+        "board": 0,
+        "outside": 0,
+        "cropped": [],
+        "alerts": []
+      }
+    ],
+    "1440": [
+      {
+        "module": "dashboard",
+        "width": 1440,
+        "overflow": 0,
+        "board": 0,
+        "outside": 0,
+        "cropped": [],
+        "alerts": []
+      },
+      {
+        "module": "import",
+        "width": 1440,
+        "overflow": 0,
+        "board": 0,
+        "outside": 0,
+        "cropped": [],
+        "alerts": []
+      },
+      {
+        "module": "library",
+        "width": 1440,
+        "overflow": 0,
+        "board": 0,
+        "outside": 0,
+        "cropped": [],
+        "alerts": []
+      },
+      {
+        "module": "review",
+        "width": 1440,
+        "overflow": 0,
+        "board": 1,
+        "outside": 0,
+        "cropped": [],
+        "alerts": []
+      },
+      {
+        "module": "analysis",
+        "width": 1440,
+        "overflow": 0,
+        "board": 0,
+        "outside": 0,
+        "cropped": [],
+        "alerts": []
+      },
+      {
+        "module": "coach",
+        "width": 1440,
+        "overflow": 0,
+        "board": 0,
+        "outside": 0,
+        "cropped": [],
+        "alerts": []
+      },
+      {
+        "module": "training",
+        "width": 1440,
+        "overflow": 0,
+        "board": 0,
+        "outside": 0,
+        "cropped": [],
+        "alerts": []
+      },
+      {
+        "module": "woodpecker",
+        "width": 1440,
+        "overflow": 0,
+        "board": 0,
+        "outside": 0,
+        "cropped": [],
+        "alerts": []
+      },
+      {
+        "module": "repertoire",
+        "width": 1440,
+        "overflow": 0,
+        "board": 1,
+        "outside": 0,
+        "cropped": [],
+        "alerts": []
+      },
+      {
+        "module": "endgames",
+        "width": 1440,
+        "overflow": 0,
+        "board": 1,
+        "outside": 0,
+        "cropped": [],
+        "alerts": []
+      },
+      {
+        "module": "historical",
+        "width": 1440,
+        "overflow": 0,
+        "board": 0,
+        "outside": 0,
+        "cropped": [],
+        "alerts": []
+      },
+      {
+        "module": "models",
+        "width": 1440,
+        "overflow": 0,
+        "board": 1,
+        "outside": 0,
+        "cropped": [
+          "Grandes mestres e campeões"
+        ],
+        "alerts": []
+      },
+      {
+        "module": "books",
+        "width": 1440,
+        "overflow": 0,
+        "board": 0,
+        "outside": 0,
+        "cropped": [],
+        "alerts": []
+      },
+      {
+        "module": "profile",
+        "width": 1440,
+        "overflow": 0,
+        "board": 0,
+        "outside": 0,
+        "cropped": [],
+        "alerts": []
+      },
+      {
+        "module": "tournaments",
+        "width": 1440,
+        "overflow": 0,
+        "board": 0,
+        "outside": 0,
+        "cropped": [],
+        "alerts": []
+      }
+    ]
+  },
+  "final": {
+    "390": [
+      {
+        "module": "dashboard",
+        "width": 390,
+        "overflow": 0,
+        "board": 0,
+        "outside": 0,
+        "cropped": [],
+        "alerts": []
+      },
+      {
+        "module": "import",
+        "width": 390,
+        "overflow": 0,
+        "board": 0,
+        "outside": 0,
+        "cropped": [],
+        "alerts": []
+      },
+      {
+        "module": "library",
+        "width": 390,
+        "overflow": 0,
+        "board": 0,
+        "outside": 0,
+        "cropped": [],
+        "alerts": []
+      },
+      {
+        "module": "review",
+        "width": 390,
+        "overflow": 0,
+        "board": 1,
+        "outside": 0,
+        "cropped": [],
+        "alerts": []
+      },
+      {
+        "module": "analysis",
+        "width": 390,
+        "overflow": 0,
+        "board": 0,
+        "outside": 0,
+        "cropped": [],
+        "alerts": []
+      },
+      {
+        "module": "coach",
+        "width": 390,
+        "overflow": 0,
+        "board": 0,
+        "outside": 0,
+        "cropped": [],
+        "alerts": []
+      },
+      {
+        "module": "training",
+        "width": 390,
+        "overflow": 0,
+        "board": 0,
+        "outside": 0,
+        "cropped": [],
+        "alerts": []
+      },
+      {
+        "module": "woodpecker",
+        "width": 390,
+        "overflow": 0,
+        "board": 0,
+        "outside": 0,
+        "cropped": [],
+        "alerts": []
+      },
+      {
+        "module": "repertoire",
+        "width": 390,
+        "overflow": 0,
+        "board": 1,
+        "outside": 0,
+        "cropped": [],
+        "alerts": []
+      },
+      {
+        "module": "endgames",
+        "width": 390,
+        "overflow": 0,
+        "board": 1,
+        "outside": 0,
+        "cropped": [],
+        "alerts": []
+      },
+      {
+        "module": "historical",
+        "width": 390,
+        "overflow": 0,
+        "board": 0,
+        "outside": 0,
+        "cropped": [],
+        "alerts": []
+      },
+      {
+        "module": "models",
+        "width": 390,
+        "overflow": 0,
+        "board": 1,
+        "outside": 0,
+        "cropped": [],
+        "alerts": []
+      },
+      {
+        "module": "books",
+        "width": 390,
+        "overflow": 0,
+        "board": 0,
+        "outside": 0,
+        "cropped": [],
+        "alerts": []
+      },
+      {
+        "module": "profile",
+        "width": 390,
+        "overflow": 0,
+        "board": 0,
+        "outside": 0,
+        "cropped": [],
+        "alerts": []
+      },
+      {
+        "module": "tournaments",
+        "width": 390,
+        "overflow": 0,
+        "board": 0,
+        "outside": 0,
+        "cropped": [],
+        "alerts": []
+      }
+    ],
+    "1440": [
+      {
+        "module": "dashboard",
+        "width": 1440,
+        "overflow": 0,
+        "board": 0,
+        "outside": 0,
+        "cropped": [],
+        "alerts": []
+      },
+      {
+        "module": "import",
+        "width": 1440,
+        "overflow": 0,
+        "board": 0,
+        "outside": 0,
+        "cropped": [],
+        "alerts": []
+      },
+      {
+        "module": "library",
+        "width": 1440,
+        "overflow": 0,
+        "board": 0,
+        "outside": 0,
+        "cropped": [],
+        "alerts": []
+      },
+      {
+        "module": "review",
+        "width": 1440,
+        "overflow": 0,
+        "board": 1,
+        "outside": 0,
+        "cropped": [],
+        "alerts": []
+      },
+      {
+        "module": "analysis",
+        "width": 1440,
+        "overflow": 0,
+        "board": 0,
+        "outside": 0,
+        "cropped": [],
+        "alerts": []
+      },
+      {
+        "module": "coach",
+        "width": 1440,
+        "overflow": 0,
+        "board": 0,
+        "outside": 0,
+        "cropped": [],
+        "alerts": []
+      },
+      {
+        "module": "training",
+        "width": 1440,
+        "overflow": 0,
+        "board": 0,
+        "outside": 0,
+        "cropped": [],
+        "alerts": []
+      },
+      {
+        "module": "woodpecker",
+        "width": 1440,
+        "overflow": 0,
+        "board": 0,
+        "outside": 0,
+        "cropped": [],
+        "alerts": []
+      },
+      {
+        "module": "repertoire",
+        "width": 1440,
+        "overflow": 0,
+        "board": 1,
+        "outside": 0,
+        "cropped": [],
+        "alerts": []
+      },
+      {
+        "module": "endgames",
+        "width": 1440,
+        "overflow": 0,
+        "board": 1,
+        "outside": 0,
+        "cropped": [],
+        "alerts": []
+      },
+      {
+        "module": "historical",
+        "width": 1440,
+        "overflow": 0,
+        "board": 0,
+        "outside": 0,
+        "cropped": [],
+        "alerts": []
+      },
+      {
+        "module": "models",
+        "width": 1440,
+        "overflow": 0,
+        "board": 1,
+        "outside": 0,
+        "cropped": [],
+        "alerts": []
+      },
+      {
+        "module": "books",
+        "width": 1440,
+        "overflow": 0,
+        "board": 0,
+        "outside": 0,
+        "cropped": [],
+        "alerts": []
+      },
+      {
+        "module": "profile",
+        "width": 1440,
+        "overflow": 0,
+        "board": 0,
+        "outside": 0,
+        "cropped": [],
+        "alerts": []
+      },
+      {
+        "module": "tournaments",
+        "width": 1440,
+        "overflow": 0,
+        "board": 0,
+        "outside": 0,
+        "cropped": [],
+        "alerts": []
+      }
+    ]
+  }
+}

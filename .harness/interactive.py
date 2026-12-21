@@ -126,6 +126,8 @@ def main():
         required=True,
         default_tools_approval_mode="approve",
     )
+    if args.h4 and (syzygy := os.environ.get("CHESSBUILDER_SYZYGY_DIR")):
+        config["env"]["CHESSBUILDER_SYZYGY_DIR"] = syzygy
     toml = (
         "mcp_servers.h2={"
         + ",".join(

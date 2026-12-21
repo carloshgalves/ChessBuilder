@@ -343,6 +343,19 @@ def state(a,t,reveal=False,conn=None):
         data["solution_positions"]=[[root.fen(),*[step[2].fen() for step in legal_line(root,pv)]] for pv in solutions]
     return data
 
+@router.get("/items/{item_id}/attempts/{aid}")
+def resume_free_attempt(item_id: int, aid: int):
+    with connect() as c:
+        c.execute("BEGIN")
+        attempt, item = load_attempt(c, aid)
+        if attempt["item_id"] != item_id or c.execute("""
+            SELECT 1 FROM coach_session_items WHERE attempt_id=?
+            UNION ALL SELECT 1 FROM wood_cycle_items WHERE attempt_id=?
+        """, (aid, aid)).fetchone():
+            raise HTTPException(404, "Tentativa de treino livre não encontrada")
+        return state(attempt, item, conn=c)
+
+
 @router.post("/items/{item_id}/start")
 def start_attempt(item_id:int):
     with connect() as c:
@@ -659,6 +672,7 @@ def session_items(source:str="",theme:str="",start:str="",end:str="",exclude:int
 class TacticsSelection(BaseModel):
     source: Literal["","personal","historical","lichess","book"] = ""
     sources: list[Literal["personal","historical","lichess","book"]] | None = Field(default=None, min_length=1, max_length=4)
+    personal_objective: Literal["correction","refutation"] | None = None
     theme: str = Field(default="", max_length=120)
     phase_name: Literal["","opening","middlegame","endgame"] = ""
     start: date | None = None
@@ -683,6 +697,10 @@ def next_tactic(body: TacticsSelection):
         sources = body.sources or ((body.source,) if body.source else ())
         sql,args = session_candidates(c,sources,body.theme,body.start.isoformat() if body.start else "",
                                       body.end.isoformat() if body.end else "",body.phase_name,True)
+        if body.personal_objective == "correction":
+            sql += " AND (t.source!='personal' OR t.kind!='refutation')"
+        elif body.personal_objective == "refutation":
+            sql += " AND (t.source!='personal' OR t.kind='refutation')"
         choice = adaptive_selection(c,c.execute(sql,args),body.difficulty,1,body.seen,sample=True)
         if not choice:
             return None

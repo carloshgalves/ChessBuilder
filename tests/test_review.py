@@ -51,3 +51,42 @@ def test_review_prefers_deeper_complete_job(tmp_path,monkeypatch):
 
 def test_invalid_pv_is_truncated():
     assert len(line(chess.Board(),["e2e4","invalid"]))==1
+
+
+def test_board_status_in_review_and_saved_variation(tmp_path, monkeypatch):
+    import json
+
+    monkeypatch.setenv("CHESSBUILDER_DATA_DIR", str(tmp_path))
+    migrate()
+    game, pgn = next(parse('[Result "1-0"]\n\n1. e4 e5 2. Bc4 Nc6 3. Qh5 Nf6 4. Qxf7# 1-0'))
+    store(game, pgn)
+    score = {"cp": None, "mate": 1, "pv": ["h5f7"]}
+    with connect() as conn:
+        job = conn.execute(
+            "INSERT INTO jobs(game_id,settings,status,next_ply) VALUES(1,'{}','done',8)"
+        ).lastrowid
+        conn.execute("INSERT INTO move_analysis VALUES(?,?,?)", (job, 7, json.dumps({
+            "perspective": "white", "best": score, "played": score, "alternatives": [score],
+        })))
+
+    review = detail(1)
+    assert review["initial_position"]["termination"] is None
+    assert review["moves"][-2]["position"]["termination"] is None
+    final = {"turn": "black", "check": True, "result": "1-0", "termination": "CHECKMATE"}
+    assert review["moves"][-1]["position"] == final
+    assert review["moves"][-1]["best_line"][0]["position"] == final
+
+
+def test_board_status_uses_automatic_draws_and_ignores_recorded_result(tmp_path, monkeypatch):
+    monkeypatch.setenv("CHESSBUILDER_DATA_DIR", str(tmp_path))
+    migrate()
+    game, pgn = next(parse('[Result "1-0"]\n\n1. Nf3 Nf6 2. Ng1 Ng8 '
+                           '3. Nf3 Nf6 4. Ng1 Ng8 5. Nf3 Nf6 6. Ng1 Ng8 '
+                           '7. Nf3 Nf6 8. Ng1 Ng8 1-0'))
+    store(game, pgn)
+
+    review = detail(1)
+    assert review["game"]["result"] == "1-0"
+    assert review["moves"][7]["position"]["result"] is None
+    assert review["moves"][-1]["position"]["result"] == "1/2-1/2"
+    assert review["moves"][-1]["position"]["termination"] == "FIVEFOLD_REPETITION"
