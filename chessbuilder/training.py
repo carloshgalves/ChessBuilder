@@ -343,6 +343,19 @@ def state(a,t,reveal=False,conn=None):
         data["solution_positions"]=[[root.fen(),*[step[2].fen() for step in legal_line(root,pv)]] for pv in solutions]
     return data
 
+@router.get("/items/{item_id}/attempts/{aid}")
+def resume_free_attempt(item_id: int, aid: int):
+    with connect() as c:
+        c.execute("BEGIN")
+        attempt, item = load_attempt(c, aid)
+        if attempt["item_id"] != item_id or c.execute("""
+            SELECT 1 FROM coach_session_items WHERE attempt_id=?
+            UNION ALL SELECT 1 FROM wood_cycle_items WHERE attempt_id=?
+        """, (aid, aid)).fetchone():
+            raise HTTPException(404, "Tentativa de treino livre não encontrada")
+        return state(attempt, item, conn=c)
+
+
 @router.post("/items/{item_id}/start")
 def start_attempt(item_id:int):
     with connect() as c:

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
+import {contrast} from './contrast.mjs'
 import {Lab} from '../h2/lab.mjs'
 
 const output = process.argv[2] ?? fs.mkdtempSync(join(tmpdir(),'chessbuilder-h4-e7-'))
@@ -45,6 +46,7 @@ try {
  await square('h5').click()
  await square('f7').click()
  await page.getByText(/Resolvido sem erros/).waitFor()
+ report.bookContrast=await contrast(page,'livro resolvido')
  await shot('livro-resolvido')
  report.book={id:m.id,position:candidate.status,source:m.provenance,export:true,solved:true}
 
@@ -73,6 +75,7 @@ try {
  await button('Posição atual').click()
  await feedback.waitFor()
  assert.equal(await feedback.innerText(),expectedFeedback)
+ report.endgameContrast=await contrast(page,'feedback de final')
  await shot(exact?'final-syzygy':'final-sem-tablebase')
  const item=(await lab.request('/endgames/prepare',{key:'queen'})).item_id
  await lab.stop()
@@ -89,3 +92,5 @@ try {
  await lab.stop()
 }
 console.log(JSON.stringify({output,...report},null,2))
+
+assert.deepEqual([report.bookContrast,report.endgameContrast].flatMap(check=>check.violations),[])

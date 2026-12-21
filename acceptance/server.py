@@ -87,7 +87,8 @@ async def private(request, call_next):
 
 
 with socket.socket() as sock:
-    sock.bind(("127.0.0.1", 0))
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    sock.bind(("127.0.0.1", int(os.environ.get("H2_PORT", "0"))))
     print(sock.getsockname()[1], flush=True)
     uvicorn.Server(uvicorn.Config(app, access_log=False, loop="asyncio")).run(
         sockets=[sock]

@@ -1,7 +1,12 @@
 import fs from 'node:fs'
-import {pathToFileURL} from 'node:url'
-const [root,out]=process.argv.slice(2)
-const {Lab,pgn}=await import(pathToFileURL(root+'/frontend/h2/lab.mjs'))
+import assert from 'node:assert/strict'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
+import {Lab,pgn} from '../h2/lab.mjs'
+import {contrast} from './contrast.mjs'
+
+const out=process.argv[2]??fs.mkdtempSync(join(tmpdir(),'chessbuilder-h4-layout-'))
+const failures=[]
 fs.mkdirSync(out,{recursive:true})
 const pages=['dashboard','import','library','review','analysis','coach','training','woodpecker','repertoire','endgames','historical','models','books','profile','tournaments']
 for(const mobile of [true,false]){
@@ -15,7 +20,8 @@ for(const mobile of [true,false]){
   for(const module of pages){
    const query=module==='review'?'game='+game.id+'&ply=7':'page='+module
    await lab.page.goto(lab.origin+'/?'+query)
-   await lab.page.waitForLoadState('networkidle',{timeout:2500}).catch(()=>{})
+   await lab.page.locator('main').waitFor()
+   await lab.page.waitForLoadState('networkidle')
    const record=await lab.page.evaluate(()=>{
     const main=document.querySelector('main')
     const visible=el=>{const r=el.getBoundingClientRect();return r.width>0&&r.height>0&&getComputedStyle(el).visibility!=='hidden'}
@@ -40,10 +46,17 @@ for(const mobile of [true,false]){
       outside:[...main.querySelectorAll('input,button,select,textarea,a')].filter(visible).filter(outside).length,
       cropped,alerts:[...main.querySelectorAll('[role=alert]')].filter(visible).map(x=>x.textContent)}
    })
-   report.push({module,...record})
+   const colors=await contrast(lab.page,module)
+   report.push({module,...record,contrast:colors})
+   if(record.overflow>1||record.outside||record.cropped.length||colors.violations.length)
+    failures.push({module,width:record.width,overflow:record.overflow,outside:record.outside,
+     cropped:record.cropped,contrast:colors.violations})
    if(['dashboard','models','books','review'].includes(module))
     await lab.page.screenshot({path:out+'/'+(mobile?'390':'1440')+'-'+module+'.png',animations:'disabled',fullPage:true})
   }
  }finally{await lab.stop()}
  fs.writeFileSync(out+'/'+(mobile?'390':'1440')+'.json',JSON.stringify(report,null,2))
 }
+
+console.log(out)
+assert.deepEqual(failures,[], 'Regressões de responsividade ou contraste')

@@ -8,24 +8,38 @@ import {personalTactics,type PersonalObjective} from './personalTactics'
 type Generation={added:number,games_scanned:number,next_offset:number|null}
 const origins=[['personal','Minhas partidas'],['historical','Grandes mestres'],['lichess','Lichess'],['book','Livros']] as const
 type Origin=(typeof origins)[number][0]
+type Selection={
+ sources:Origin[],theme:string,start:string|null,end:string|null,phase_name:string,
+ difficulty:'easy'|'normal'|'hard',personal_objective?:PersonalObjective,
+}
+type Sequence={query:Selection,current:Tactic,seen:number[],attemptId?:number}
+const sequenceKey='cb.training.personal-sequence.v1'
+function savedSequence():Sequence|undefined{
+ try{
+  const saved=JSON.parse(localStorage.getItem(sequenceKey)??'null') as Sequence|null
+  if(saved?.query.sources.includes('personal')&&saved.seen.at(-1)===saved.current.id)return saved
+ }catch{}
+}
 const phases=[['opening','Abertura'],['middlegame','Meio-jogo'],['endgame','Final']]
 
 export default function Training(){
  const {catalog,catalogError}=useThemeCatalog()
  const groups=Object.fromEntries((catalog?.tactical_groups??[]).map(key=>[key,catalog?.groups[key]??{}]))
- const [theme,setTheme]=useState('')
+ const [saved,setSaved]=useState(savedSequence)
+ const [theme,setTheme]=useState(saved?.query.theme??'')
  const [phase,setPhase]=useState(()=>{
+  if(saved)return saved.query.phase_name
   const value=new URLSearchParams(location.search).get('phase')
   return phases.some(([key])=>key===value)?value!:''
  })
- const [difficulty,setDifficulty]=useState<'easy'|'normal'|'hard'>(()=>({
+ const [difficulty,setDifficulty]=useState<Selection['difficulty']>(()=>saved?.query.difficulty??({
   easy:'easy',normal:'normal',hard:'hard',
  } as const)[localStorage.getItem('cb.training.difficulty') as 'easy'|'normal'|'hard']??'normal')
- const [continuous,setContinuous]=useState<{first:Tactic,next:(seen:number[],after:number)=>Promise<Tactic|null>}>()
- const [sources,setSources]=useState<Origin[]>([])
- const [personalObjective,setPersonalObjective]=useState<PersonalObjective>('correction')
+ const [sequence,setSequence]=useState<Sequence>()
+ const [sources,setSources]=useState<Origin[]>(saved?.query.sources??[])
+ const [personalObjective,setPersonalObjective]=useState<PersonalObjective>(saved?.query.personal_objective??'correction')
  const hasPersonal=sources.includes('personal')
- const [start,setStart]=useState(''),[end,setEnd]=useState('')
+ const [start,setStart]=useState(saved?.query.start??''),[end,setEnd]=useState(saved?.query.end??'')
  const [csv,setCsv]=useState('')
  const [action,setAction]=useState<{area:'session'|'library',pending:boolean}>({area:'session',pending:false})
  const busy=action.pending
@@ -46,20 +60,27 @@ export default function Training(){
  }
  async function open(){
   if(!sources.length)return
-  const query={sources,theme,start:start||null,end:end||null,phase_name:phase,difficulty,
+  const query:Selection={sources,theme,start:start||null,end:end||null,phase_name:phase,difficulty,
    personal_objective:hasPersonal?personalObjective:undefined}
-  const next=(seen:number[],after?:number)=>post<Tactic|null>('/tactics/next',{...query,seen,after})
-  const first=await next([])
+  const first=await post<Tactic|null>('/tactics/next',{...query,seen:[]})
   if(!first){
    setMessage('Nenhuma posição compatível. Gere exercícios ou ajuste os filtros.')
    setPersonalEmpty(hasPersonal)
    return
   }
-  setContinuous({first,next})
-  setIds([first.id])
+  resume({query,current:first,seen:[first.id]})
+ }
+ function resume(next:Sequence){
+  if(next.query.sources.includes('personal'))localStorage.setItem(sequenceKey,JSON.stringify(next))
+  setSequence(next)
+  setIds([next.current.id])
  }
  function close(){
-  setContinuous(undefined);setIds([])
+  if(sequence?.query.sources.includes('personal')){
+   localStorage.removeItem(sequenceKey)
+   setSaved(undefined)
+  }
+  setSequence(undefined);setIds([])
   if(context.mode!=='free'){location.assign(context.mode==='cycle'?'?cycle='+context.id:'?coach='+context.id);return}
   if(new URLSearchParams(location.search).has('exercise'))history.replaceState(history.state,'',location.pathname+'?page=training')
  }
@@ -68,6 +89,16 @@ export default function Training(){
   if(s==='personal')setPersonalOffset(r.next_offset??0);else setMasterOffset(r.next_offset??0)
   setPersonalEmpty(s==='personal'&&r.added===0)
   setMessage(r.added+' novos exercícios · '+r.games_scanned+' partidas examinadas'+(r.next_offset!==null?' · há mais partidas no próximo lote':''))
+ }
+ const continuous=sequence&&{
+  first:sequence.current,
+  seen:sequence.seen,
+  attemptId:sequence.attemptId,
+  next:(seen:number[],after:number)=>post<Tactic|null>('/tactics/next',{...sequence.query,seen,after}),
+  checkpoint:sequence.query.sources.includes('personal')
+   ? (current:Tactic,seen:number[],attemptId:number)=>
+      localStorage.setItem(sequenceKey,JSON.stringify({query:sequence.query,current,seen,attemptId}))
+   : undefined,
  }
  if(ids.length)return <PuzzleSession ids={ids} continuous={continuous} mode={context.mode} contextId={context.id}
   exitLabel={continuous?'Encerrar treino':'Voltar'} onExit={close}
@@ -87,6 +118,8 @@ export default function Training(){
   <div className="training-heading"><h1>Táticas</h1></div>
   <form className="panel tactics-setup" onSubmit={e=>{e.preventDefault();void act(open,'session')}}>
    <h2>Configurar sessão</h2>
+   {saved&&context.mode==='free'&&<button type="button" className="primary-action"
+    onClick={()=>resume(saved)}>Retomar treino</button>}
    <fieldset className="tactics-origins" aria-describedby="tactics-origin-help" disabled={busy}>
     <legend>Origem dos exercícios</legend>
     <p id="tactics-origin-help">Marque uma ou mais origens para iniciar.</p>
@@ -132,7 +165,7 @@ export default function Training(){
     <label>Até<input type="date" value={end} onChange={e=>{setEnd(e.target.value);setPersonalOffset(0)}}/></label>
    </div></details>
    <div className="tactics-start">
-    <button type="submit" className="primary-action" disabled={busy||!sources.length}>Iniciar sessão</button>
+    <button type="submit" className="primary-action" disabled={busy||!sources.length||!!saved}>Iniciar sessão</button>
     {action.area==='session'&&feedback}
    </div>
   </form>

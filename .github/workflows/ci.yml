@@ -82,3 +82,13 @@ jobs:
             python .harness/gate.py verify
             node "$journey"
           done
+      - name: H4 personal training and repetition
+        run: |
+          node frontend/h4/practice.mjs
+          node frontend/h4/woodpecker.mjs
+      - name: H4 books and endgames without external tablebases
+        run: node frontend/h4/e7.mjs "${{ runner.temp }}/h4-e7"
+        env:
+          CHESSBUILDER_SYZYGY_DIR: ''
+      - name: H4 responsive layout and contrast
+        run: node frontend/h4/layout.mjs "${{ runner.temp }}/h4-layout"
