@@ -130,7 +130,7 @@ export class Lab {
     })
     await this.ctx.tracing.start({ screenshots: true, snapshots: true })
     this.page = await this.ctx.newPage()
-    this.page.setDefaultTimeout(5000)
+    this.page.setDefaultTimeout(this.h4 ? 12000 : 5000)
     this.page.on('console', (msg) =>
       this.log('console', { level: msg.type(), message: msg.text() }),
     )

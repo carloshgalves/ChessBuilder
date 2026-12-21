@@ -43,16 +43,23 @@ for(const mobile of [true,false]){
       ctx.font=getComputedStyle(el).font
       return ctx.measureText(label).width+26>el.clientWidth?[label]:[]
     })
-    return {width:innerWidth, overflow:document.documentElement.scrollWidth-innerWidth,
+    const score=main.querySelector('.review-score-strip')
+    const scoreArea=score?.getBoundingClientRect()
+    const scoreClipped=score&&[...score.querySelectorAll('span,strong,small')].some(el=>{
+     const box=el.getBoundingClientRect()
+     return box.left<scoreArea.left||box.right>scoreArea.right||
+       box.top<scoreArea.top||box.bottom>scoreArea.bottom
+    })
+    return {scoreClipped:!!scoreClipped,width:innerWidth, overflow:document.documentElement.scrollWidth-innerWidth,
       board:[...main.querySelectorAll('.cb-board')].filter(visible).length,
       outside:[...main.querySelectorAll('input,button,select,textarea,a')].filter(visible).filter(outside).length,
       cropped,alerts:[...main.querySelectorAll('[role=alert]')].filter(visible).map(x=>x.textContent)}
    })
    const colors=await contrast(lab.page,module)
    report.push({module,...record,contrast:colors})
-   if(record.overflow>1||record.outside||record.cropped.length||colors.violations.length)
+   if(record.overflow>1||record.outside||record.cropped.length||record.scoreClipped||colors.violations.length)
     failures.push({module,width:record.width,overflow:record.overflow,outside:record.outside,
-     cropped:record.cropped,contrast:colors.violations})
+     cropped:record.cropped,scoreClipped:record.scoreClipped,contrast:colors.violations})
    if(['dashboard','models','books','review'].includes(module))
     await lab.page.screenshot({path:out+'/'+(mobile?'390':'1440')+'-'+module+'.png',animations:'disabled',fullPage:true})
   }
