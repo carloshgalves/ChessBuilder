@@ -264,7 +264,11 @@ async function leavePractice(session: Session) {
   await action(async()=>setS(await api<Session>('/coach/sessions/'+session.id)))
 }
 if(solving&&s)return <PuzzleSession ids={pendingItems.map(x=>x.item_id)} mode="session" contextId={s.id} hideContext={s.plan.practice_mode==='mixed'} onExit={()=>void leavePractice(s)} onDone={()=>void leavePractice(s)}/>;
-return <section className="coach-home"><h1>Treinador diário</h1><p>Competências observadas e prática orientada por evidências.</p><CoachCurriculum label={label} sessionBusy={busy} onSession={async id=>{
+return <section className="coach-home"><h1>Treinador diário</h1><p>Competências observadas e prática orientada por evidências.</p>
+{started&&!s?.completed_at&&!planStale&&pendingItems.length>0&&<div className="toolbar">
+  <button type="button" disabled={busy} onClick={()=>startButton.current?.focus()}>Ir para o treino em andamento</button>
+</div>}
+<CoachCurriculum label={label} sessionBusy={busy} onSession={async id=>{
   const session=await api<Session>('/coach/sessions/'+id)
   if(!mounted.current)return
   showSession(session)

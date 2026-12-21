@@ -75,6 +75,8 @@ test('retoma o plano salvo e respeita links explícitos para outras sessões', a
  await expect(queue.getByText('1/2 concluídos')).toBeVisible()
  await expect(queue.locator('li[aria-current="step"]')).toHaveText(/A seguir/)
  await expect(resume).toBeEnabled()
+ await page.getByRole('button',{name:'Ir para o treino em andamento'}).click()
+ await expect(resume).toBeFocused()
  const nextAttempt = page.waitForRequest('**/api/coach/sessions/81/items/202/start')
  await resume.click()
  expect((await nextAttempt).method()).toBe('POST')
