@@ -368,7 +368,7 @@ export default function PuzzleSession({
               targets={targets}
             />
           </div>
-          {a.move_feedback && (
+          {cursor === null && solutionLine === null && a.move_feedback && (
             <p role="status">
               {a.move_feedback.san}:{' '}
               {a.move_feedback.outcome === 'win'

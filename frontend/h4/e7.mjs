@@ -64,8 +64,14 @@ try {
    assert.equal(move.move_feedback?.source,'syzygy')
  } else assert.equal(move.move_feedback?.outcome,null)
  const feedback=page.locator('.puzzle-board').getByRole('status').filter({hasText:'Qd7:'})
+ const expectedFeedback=exact?'Qd7: Ganha':'Qd7: Resultado exato indisponível'
  await feedback.waitFor()
- assert.match(await feedback.innerText(),exact?/Qd7: Ganha/:/Resultado exato indisponível/)
+ assert.equal(await feedback.innerText(),expectedFeedback)
+ await button('Posição inicial').click()
+ await feedback.waitFor({state:'hidden'})
+ await button('Posição atual').click()
+ await feedback.waitFor()
+ assert.equal(await feedback.innerText(),expectedFeedback)
  await shot(exact?'final-syzygy':'final-sem-tablebase')
  const item=(await lab.request('/endgames/prepare',{key:'queen'})).item_id
  await lab.stop()
