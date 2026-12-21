@@ -86,10 +86,17 @@ async def private(request, call_next):
     return await call_next(request)
 
 
+class AcceptanceServer(uvicorn.Server):
+    async def startup(self, sockets=None):
+        await super().startup(sockets=sockets)
+        if self.started:
+            # Browser drivers use stdout to discover the listening port.
+            print(sockets[0].getsockname()[1], flush=True)
+
+
 with socket.socket() as sock:
     sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     sock.bind(("127.0.0.1", int(os.environ.get("H2_PORT", "0"))))
-    print(sock.getsockname()[1], flush=True)
-    uvicorn.Server(uvicorn.Config(app, access_log=False, loop="asyncio")).run(
+    AcceptanceServer(uvicorn.Config(app, access_log=False, loop="asyncio")).run(
         sockets=[sock]
     )

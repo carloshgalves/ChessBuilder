@@ -17,6 +17,6 @@ O gate reproduziu as **81 comparações de aceitação** com aprovação. A regr
 
 ## Reprodução
 
-Em checkout limpo, com as dependências da CI, execute `python .harness/gate.py build`. Rode as jornadas `practice.mjs`, `woodpecker.mjs`, `e7.mjs` e `layout.mjs` com Node, da raiz, sob `frontend/h4/`. E7 e layout recebem opcionalmente um diretório de saída. Para a prova complementar, execute E7 com `CHESSBUILDER_SYZYGY_DIR` apontando para as tabelas locais KQvK. A CI publica os relatórios e capturas como `h4-browser-evidence`. A API do instrumento executa em uma origem privada, com dados descartáveis e rede externa bloqueada.
+Em checkout limpo, com as dependências da CI, execute `python .harness/gate.py build`. Rode as jornadas `practice.mjs`, `woodpecker.mjs`, `e7.mjs` e `layout.mjs` com Node, da raiz, sob `frontend/h4/`. E7 e layout recebem opcionalmente um diretório de saída. Para a prova complementar, execute E7 com `CHESSBUILDER_SYZYGY_DIR` apontando para as tabelas locais KQvK. A CI publica os relatórios e capturas como `h4-browser-evidence`. A API do instrumento executa em uma origem privada, com dados descartáveis e rede externa bloqueada. Ela informa a porta depois de iniciar a escuta. Isso corrige a corrida observada na variação de identidade durante a primeira CI do fechamento.
 
 A [telemetria reconciliada](integral/consumo.md#reconciliação-por-fase-e-papel) registra os cortes, o raciocínio contido em saída e as limitações do registro de releituras. O [estado operacional](../../.harness/state.md) concentra a próxima decisão.
