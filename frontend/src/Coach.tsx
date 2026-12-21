@@ -18,7 +18,7 @@ type Comparison={competencies:Competence[],strengths:Competence[],weaknesses:Com
 type Report=Comparison&{coverage:{personal_games:number,analysed_games:number,own_plies:number,analysed_plies:number,witnessed_plies:number},
   opponents?:Comparison,error_groups?:ErrorGroup[],
   transfer:{theme:string,phase:string,speed:string,before_n:number,after_n:number,before_rate:number,after_rate:number,confidence:string,evidence?:'insufficient'|'improving'|'worsening'|'inconclusive',before_games?:number,after_games?:number,before_interval?:[number,number],after_interval?:[number,number]}[]}
-type Session={id:number,completed_at:string|null,completed_items:number,retired_items:number,plan:{practice_mode?:string,scope?:{mode:string,limit:number,speed:string|null,game_ids:number[]},coverage?:Report['coverage'],opening_advice?:{opening:string,color:string,errors:number,games:number,example:{game_id:number,ply:number},masters:{id:number,white:string,black:string,ply:number}[]}[],allocated:number,unallocated:number,roadmap:{theme:string,phase:string,speed:string,opportunities:number}[],items:{item_id:number,minutes:number,reason:string,themes:string[],reasons?:string[],phase?:string,source?:string,difficulty?:number|null}[]},items:{item_id:number,status:string|null,active:number,correct:number|null,hints:number|null,source?:string,kind?:string}[]}
+type Session={id:number,day?:string,completed_at:string|null,completed_items:number,retired_items:number,plan:{goal?:string,minutes?:number,practice_mode?:string,scope?:{mode:string,limit:number,speed:string|null,game_ids:number[]},coverage?:Report['coverage'],opening_advice?:{opening:string,color:string,errors:number,games:number,example:{game_id:number,ply:number},masters:{id:number,white:string,black:string,ply:number}[]}[],allocated:number,unallocated:number,roadmap:{theme:string,phase:string,speed:string,opportunities:number}[],items:{item_id:number,minutes:number,reason:string,themes:string[],reasons?:string[],phase?:string,source?:string,difficulty?:number|null}[]},items:{item_id:number,status:string|null,active:number,correct:number|null,hints:number|null,source?:string,kind?:string}[]}
 type RatingGoal={id:number,name:string,category:string,system:string,target:number}
 const percentFormat = new Intl.NumberFormat('pt-BR',{style:'percent',maximumFractionDigits:1})
 const changeFormat = new Intl.NumberFormat('pt-BR',{signDisplay:'exceptZero',maximumFractionDigits:1})
@@ -141,6 +141,18 @@ function GameErrorGroups({groups,role,label}: {groups:ErrorGroup[],role:ErrorGro
   </section>
 }
 
+const planGoals: Record<string,string> = {general:'Geral',tactics:'Tática',defense:'Defesa',conversion:'Conversão',calculation:'Cálculo'}
+const recentSessionKey = 'cb.coach.recent-session'
+const speeds = ['rapid','blitz','bullet','classical']
+const limits = [20,50,100,500]
+const planGoalLabel = (goal?: string) => goal && Object.hasOwn(planGoals,goal) ? planGoals[goal] : undefined
+
+function sessionToRestore() {
+  const explicit = new URLSearchParams(location.search).get('coach')
+  if(explicit !== null)return explicit
+  try{return localStorage.getItem(recentSessionKey)}catch{return null}
+}
+
 const statusLabels: Record<string,string> = {
   active: 'Em andamento', passed: 'Resolvido', failed: 'Objetivo não alcançado', abandoned: 'Encerrado',
 }
@@ -180,8 +192,12 @@ export default function Coach(){
 const {catalog}=useThemeCatalog()
 const labels=themeLabels(catalog)
 const label=(value:string)=>labels[value]??value.replaceAll('_',' ')
-const [speed,setSpeed]=useState('rapid'),[days,setDays]=useState(30),[mode,setMode]=useState('latest'),[limit,setLimit]=useState(20),[minutes,setMinutes]=useState(20),[goal,setGoal]=useState('general'),[r,setR]=useState<Report>(),[s,setS]=useState<Session>(),[solving,setSolving]=useState(false),[error,setError]=useState(''),[busy,setBusy]=useState(false),[adherence,setAdherence]=useState<{sessions:number,completed:number,planned_items:number,attempted_items:number,retired_items:number}>();
+const [speed,setSpeed]=useState('rapid'),[days,setDays]=useState(30),[mode,setMode]=useState('latest'),[limit,setLimit]=useState(20),[minutes,setMinutes]=useState(20),[goal,setGoal]=useState('general'),[r,setR]=useState<Report>(),[s,setS]=useState<Session>(),[solving,setSolving]=useState(false),[error,setError]=useState(''),[working,setWorking]=useState(false),[adherence,setAdherence]=useState<{sessions:number,completed:number,planned_items:number,attempted_items:number,retired_items:number}>();
 const [goals,setGoals]=useState<RatingGoal[]>([]),[selectedGoal,setSelectedGoal]=useState(''),[planStale,setPlanStale]=useState(false);
+const [restoreId]=useState(sessionToRestore)
+const [restoring,setRestoring]=useState(restoreId!==null)
+const busy=working||restoring
+const mounted=useRef(false)
 const startButton=useRef<HTMLButtonElement>(null),planStatus=useRef<HTMLParagraphElement>(null)
 const focusPlan=useRef(false)
 const pendingItems=s?.items.filter(x=>x.active&&(!x.status||x.status==='active'))??[]
@@ -197,24 +213,83 @@ useEffect(()=>{let live=true;api<RatingGoal[]>('/goals').then(x=>{if(live)setGoa
 const post=<T,>(path:string,body?:object)=>api<T>('/coach'+path,{method:'POST',body:body?JSON.stringify(body):undefined})
 async function loadAdherence(){setAdherence(await api('/coach/adherence'))}
 useEffect(()=>{let live=true;setR(undefined);api<Report>('/coach/report?'+new URLSearchParams({days:String(days),limit:String(limit),mode,include_positions:'true',include_practice:'false',...(speed?{speed}:{})})).then(x=>{if(live)setR(x)}).catch(e=>{if(live)setError(String(e))});return()=>{live=false}},[speed,days,limit,mode]);
-useEffect(()=>{void loadAdherence().catch(e=>setError(String(e)));const sid=Number(new URLSearchParams(location.search).get('coach'));if(sid)api<Session>('/coach/sessions/'+sid).then(setS).catch(e=>setError(String(e)))},[]);
-async function action(fn:()=>Promise<void>){if(busy)return;setBusy(true);setError('');try{await fn();await loadAdherence()}catch(e){setError(String(e))}finally{setBusy(false)}}
-if(solving&&s)return <PuzzleSession ids={pendingItems.map(x=>x.item_id)} mode="session" contextId={s.id} hideContext={s.plan.practice_mode==='mixed'} onExit={()=>{setSolving(false);void api<Session>('/coach/sessions/'+s.id).then(setS)}} onDone={()=>{setSolving(false);void api<Session>('/coach/sessions/'+s.id).then(setS)}}/>;
-return <section className="coach-home"><h1>Treinador diário</h1><p>Competências observadas e prática orientada por evidências.</p><CoachCurriculum label={label} onSession={async id=>{setS(await api<Session>('/coach/sessions/'+id));setPlanStale(false);await loadAdherence()}}/><div className="coach-setup panel"><h2>Preparar sessão</h2><label>Meta de rating (opcional)<select disabled={busy} value={selectedGoal} onChange={e=>{const value=e.target.value;setSelectedGoal(value);setPlanStale(true);const selected=goals.find(g=>String(g.id)===value);if(selected?.category==='puzzles')setGoal('tactics');else if(selected)setSpeed(selected.category)}}><option value="">Sem meta selecionada</option>{goals.map(g=><option key={g.id} value={g.id}>{g.name} · {g.target} {g.system} · {g.category}</option>)}</select></label>{selectedGoal&&<p>Para metas de jogo, o ritmo é selecionado automaticamente. A meta de puzzles seleciona o foco tático; o rating não determina a dificuldade.</p>}<div className="toolbar"><label>Ritmo<select disabled={busy} value={speed} onChange={e=>{setSpeed(e.target.value);setPlanStale(true)}}><option value="">Todos</option>{['rapid','blitz','bullet','classical'].map(v=><option key={v}>{v}</option>)}</select></label><label>Recorte<select disabled={busy} value={mode} onChange={e=>{setMode(e.target.value);setPlanStale(true)}}><option value="period">Período</option><option value="latest">Últimas N partidas</option></select></label><label>Período<select disabled={busy||mode==='latest'} value={days} onChange={e=>{setDays(+e.target.value);setPlanStale(true)}}>{[7,30,90,365].map(v=><option key={v} value={v}>{v} dias</option>)}</select></label><label>Últimas partidas<select disabled={busy} value={limit} onChange={e=>{setLimit(+e.target.value);setPlanStale(true)}}>{[20,50,100,500].map(v=><option key={v}>{v}</option>)}</select></label></div></div>{error&&<p role="alert" className="error">{error}</p>}
-<div className="panel coach-plan" id="coach-session"><h2>Plano de hoje</h2><div className="toolbar"><label>Minutos<input type="number" min={5} max={180} disabled={busy} value={minutes} onChange={e=>{setMinutes(+e.target.value);setPlanStale(true)}}/></label><label>Objetivo<select disabled={busy} value={goal} onChange={e=>{setGoal(e.target.value);setPlanStale(true)}}>{Object.entries({general:'Geral',tactics:'Tática',defense:'Defesa',conversion:'Conversão',calculation:'Cálculo'}).map(([v,label])=><option key={v} value={v}>{label}</option>)}</select></label><button className="primary-action" disabled={busy} onClick={()=>void action(async()=>{
-  setS(await post<Session>('/sessions',{minutes,speed:speed||null,goal,mode,limit,days}))
+function showSession(session: Session) {
+  const {plan}=session
+  setS(session)
+  setGoal(plan.goal && planGoalLabel(plan.goal) ? plan.goal : 'general')
+  setMinutes(plan.minutes ?? (plan.allocated+plan.unallocated))
+  if(plan.scope){
+    const {mode,speed,limit}=plan.scope
+    if(mode==='latest'||mode==='period')setMode(mode)
+    if(speed===null||speeds.includes(speed))setSpeed(speed??'')
+    if(limits.includes(limit))setLimit(limit)
+  }
+  setSelectedGoal('')
   setPlanStale(false)
+}
+
+function rememberSession(session: Session) {
+  if(!mounted.current)return
+  try{localStorage.setItem(recentSessionKey,String(session.id))}catch{}
+  const url=new URL(location.href)
+  url.searchParams.delete('page')
+  url.searchParams.set('coach',String(session.id))
+  history.replaceState(history.state,'',url)
+}
+
+useEffect(()=>{
+  mounted.current=true
+  const controller=new AbortController()
+  void loadAdherence().catch(e=>{if(!controller.signal.aborted)setError(String(e))})
+  async function restore(){
+    if(restoreId===null)return
+    try{
+      const id=Number(restoreId)
+      if(!/^\d+$/.test(restoreId)||!Number.isSafeInteger(id)||id<=0)throw new Error('Identificador de sessão inválido.')
+      const session=await api<Session>('/coach/sessions/'+id,{signal:controller.signal})
+      if(!controller.signal.aborted)showSession(session)
+    }catch(e){
+      if(!controller.signal.aborted)setError(String(e))
+    }finally{
+      if(!controller.signal.aborted)setRestoring(false)
+    }
+  }
+  void restore()
+  return()=>{mounted.current=false;controller.abort()}
+},[restoreId]);
+
+async function action(fn:()=>Promise<void>){if(busy)return;setWorking(true);setError('');try{await fn();await loadAdherence()}catch(e){setError(String(e))}finally{setWorking(false)}}
+async function leavePractice(session: Session) {
+  setSolving(false)
+  await action(async()=>setS(await api<Session>('/coach/sessions/'+session.id)))
+}
+if(solving&&s)return <PuzzleSession ids={pendingItems.map(x=>x.item_id)} mode="session" contextId={s.id} hideContext={s.plan.practice_mode==='mixed'} onExit={()=>void leavePractice(s)} onDone={()=>void leavePractice(s)}/>;
+return <section className="coach-home"><h1>Treinador diário</h1><p>Competências observadas e prática orientada por evidências.</p><CoachCurriculum label={label} sessionBusy={busy} onSession={async id=>{
+  const session=await api<Session>('/coach/sessions/'+id)
+  if(!mounted.current)return
+  showSession(session)
+  rememberSession(session)
+  await loadAdherence()
+}}/><div className="coach-setup panel"><h2>Preparar sessão</h2><label>Meta de rating (opcional)<select disabled={busy} value={selectedGoal} onChange={e=>{const value=e.target.value;setSelectedGoal(value);setPlanStale(true);const selected=goals.find(g=>String(g.id)===value);if(selected?.category==='puzzles')setGoal('tactics');else if(selected)setSpeed(selected.category)}}><option value="">Sem meta selecionada</option>{goals.map(g=><option key={g.id} value={g.id}>{g.name} · {g.target} {g.system} · {g.category}</option>)}</select></label>{selectedGoal&&<p>Para metas de jogo, o ritmo é selecionado automaticamente. A meta de puzzles seleciona o foco tático; o rating não determina a dificuldade.</p>}<div className="toolbar"><label>Ritmo<select disabled={busy} value={speed} onChange={e=>{setSpeed(e.target.value);setPlanStale(true)}}><option value="">Todos</option>{speeds.map(v=><option key={v}>{v}</option>)}</select></label><label>Recorte<select disabled={busy} value={mode} onChange={e=>{setMode(e.target.value);setPlanStale(true)}}><option value="period">Período</option><option value="latest">Últimas N partidas</option></select></label><label>Período<select disabled={busy||mode==='latest'} value={days} onChange={e=>{setDays(+e.target.value);setPlanStale(true)}}>{[7,30,90,365].map(v=><option key={v} value={v}>{v} dias</option>)}</select></label><label>Últimas partidas<select disabled={busy} value={limit} onChange={e=>{setLimit(+e.target.value);setPlanStale(true)}}>{limits.map(v=><option key={v}>{v}</option>)}</select></label></div></div>{error&&<p role="alert" className="error">{error}</p>}
+<div className="panel coach-plan" id="coach-session"><h2>Plano de hoje</h2><div className="toolbar"><label>Minutos<input type="number" min={5} max={180} disabled={busy} value={minutes} onChange={e=>{setMinutes(+e.target.value);setPlanStale(true)}}/></label><label>Objetivo<select disabled={busy} value={goal} onChange={e=>{setGoal(e.target.value);setPlanStale(true)}}>{Object.entries(planGoals).map(([v,label])=><option key={v} value={v}>{label}</option>)}</select></label><button className="primary-action" disabled={busy} onClick={()=>void action(async()=>{
+  const session=await post<Session>('/sessions',{minutes,speed:speed||null,goal,mode,limit,days})
+  if(!mounted.current)return
+  setS(session)
+  setPlanStale(false)
+  rememberSession(session)
   focusPlan.current=true
 })}>Montar plano</button>
-{s&&<button ref={startButton} disabled={busy||planStale||!pendingItems.length}
-  onClick={()=>setSolving(true)}>{started?'Retomar treino':'Iniciar treino'}</button>}
+{s&&<button ref={startButton} disabled={busy||planStale||!!s.completed_at||!pendingItems.length}
+  onClick={()=>{rememberSession(s);setSolving(true)}}>{started?'Retomar treino':'Iniciar treino'}</button>}
 </div>
+{restoring&&<p role="status">Carregando sessão…</p>}
+{s&&<p>Sessão #{s.id}{s.day&&' · '+s.day.split('-').reverse().join('/')} · {planGoalLabel(s.plan.goal)??'Objetivo não registrado'}</p>}
 {s&&<p ref={planStatus} tabIndex={-1} role="status">{planStale
   ? 'As opções mudaram. Monte o plano novamente para aplicá-las.'
   : s.completed_at ? 'Sessão concluída.'
   : pendingItems.length ? 'Plano pronto · '+pendingItems.length+' '+(pendingItems.length===1?'exercício disponível.':'exercícios disponíveis.')
   : s.items.length ? 'Nenhum exercício pendente.'
-  : mode==='latest' ? 'Nenhuma posição disponível neste recorte. Analise partidas recentes ou escolha Período para incluir puzzles importados.'
+  : (s.plan.scope?.mode??mode)==='latest' ? 'Nenhuma posição disponível neste recorte. Analise partidas recentes ou escolha Período para incluir puzzles importados.'
   : 'Gere exercícios pessoais ou importe puzzles para montar o plano.'}</p>}
 {adherence&&<p>Adesão: {adherence.completed}/{adherence.sessions} sessões concluídas · {adherence.attempted_items}/{adherence.planned_items} exercícios realizados · {adherence.retired_items} retirados.</p>}{s&&<>{s.plan.scope&&<p>Base do treino: {s.plan.scope.game_ids.length} partidas selecionadas · {s.plan.coverage?.analysed_games??0} com análise disponível. {s.plan.coverage&&s.plan.coverage.analysed_games<s.plan.scope.game_ids.length?'Analise as partidas restantes para completar o diagnóstico.':''}</p>}{s.plan.opening_advice?.map(x=><div className="panel" key={x.opening+x.color}><h3>Estudar {x.opening} · {x.color==='white'?'Brancas':'Pretas'}</h3><p>{x.errors} erros críticos em {x.games} partidas do recorte</p><button onClick={()=>location.assign('?game='+x.example.game_id+'&ply='+x.example.ply+'&return_to='+encodeURIComponent('?coach='+s.id))}>Rever seu erro</button>{x.masters.map(m=><button key={m.id+':'+m.ply} onClick={()=>location.assign('?game='+m.id+'&ply='+m.ply+'&return_to='+encodeURIComponent('?coach='+s.id))}>{m.white} × {m.black} · posição de referência</button>)}</div>)}<SessionQueue session={s} label={label}/>{s.plan.roadmap.length > 0 && <div className="coach-roadmap"><h3>Temas para acompanhar</h3><ul>{s.plan.roadmap.map(x => <li key={x.theme+x.phase+x.speed}><strong>{label(x.theme)}</strong> · {context(x)} · {x.opportunities} oportunidades</li>)}</ul></div>}<button disabled={busy||planStale||!s.completed_items||s.completed_items+s.retired_items!==s.items.length||!!s.completed_at} onClick={()=>void action(async()=>setS(await post<Session>('/sessions/'+s.id+'/complete')))}>{s.completed_at?'Concluído':'Concluir sessão'}</button></>}</div>
 {r && <DiagnosisOverview report={r} label={label}/>}<details className="coach-diagnostics"><summary>Ver diagnóstico e evolução</summary>{r ? <DiagnosisDetails report={r} latest={mode==='latest'} label={label} speed={speed}/> : <p>Carregando diagnóstico…</p>}</details>

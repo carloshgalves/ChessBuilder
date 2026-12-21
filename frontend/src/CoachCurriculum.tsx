@@ -56,7 +56,7 @@ function DayBlocks({blocks,label,today,exerciseLabel,start,busy}:{blocks:Block[]
 
 const dayLabel=(day:string)=>new Intl.DateTimeFormat('pt-BR',{weekday:'short',day:'numeric',month:'short',timeZone:'UTC'}).format(new Date(day+'T12:00:00Z'))
 
-export default function CoachCurriculum({label,onSession}:{label:(theme:string)=>string,onSession:(id:number)=>Promise<void>}){
+export default function CoachCurriculum({label,onSession,sessionBusy}:{label:(theme:string)=>string,onSession:(id:number)=>Promise<void>,sessionBusy:boolean}){
  const [preferences,setPreferences]=useState<Preferences>()
  const [curriculum,setCurriculum]=useState<Curriculum>()
  const [prepared,setPrepared]=useState<'ready'|'empty'>()
@@ -71,7 +71,7 @@ export default function CoachCurriculum({label,onSession}:{label:(theme:string)=
   catch(e){setError(String(e))}finally{setBusy(false)}
  }
  async function start(day:string){
-  if(busy||dirty)return
+  if(busy||dirty||sessionBusy)return
   setBusy(true);setError('');setNotice('');setPrepared(undefined)
   try{const session=await api<{id:number,items:unknown[]}>('/coach/curriculum/start',{method:'POST',body:JSON.stringify({day})});await onSession(session.id);setPrepared(session.items.length?'ready':'empty')}
   catch(e){setError(String(e))}finally{setBusy(false)}
@@ -107,7 +107,7 @@ export default function CoachCurriculum({label,onSession}:{label:(theme:string)=
    {!!curriculum.priorities.length&&<p>Temas observados: {curriculum.priorities.slice(0,3).map(p=>label(p.theme)+' ('+p.opportunities+' oportunidades · '+speedLabel(p.speed)+')').join('; ')}.</p>}
    <ol className="coach-calendar">{curriculum.days.map(day=><li key={day.day} className={day.rest?'coach-rest':''} aria-current={day.day===curriculum.today?'date':undefined}>
     <div className="coach-calendar-title"><strong><time dateTime={day.day}>{dayLabel(day.day)}</time>{day.day===curriculum.today?' · Hoje':''}</strong><span>{day.rest?'Descanso':day.minutes+' min'}</span></div>
-    {!day.rest&&<><h4>{day.focus}</h4>{day.exercise_minutes>0&&<small>Tática: {methods[day.method]??day.method}{day.theme?' · '+label(day.theme):''}{day.phase?' · '+phaseLabel(day.phase):''}</small>}<DayBlocks blocks={day.blocks} label={label} today={day.day===curriculum.today} busy={busy||dirty} exerciseLabel="Preparar treino de hoje" start={()=>void start(day.day)}/>{day.day!==curriculum.today&&<small>Previsão · recalibrada no dia do treino</small>}</>}
+    {!day.rest&&<><h4>{day.focus}</h4>{day.exercise_minutes>0&&<small>Tática: {methods[day.method]??day.method}{day.theme?' · '+label(day.theme):''}{day.phase?' · '+phaseLabel(day.phase):''}</small>}<DayBlocks blocks={day.blocks} label={label} today={day.day===curriculum.today} busy={busy||dirty||sessionBusy} exerciseLabel="Preparar treino de hoje" start={()=>void start(day.day)}/>{day.day!==curriculum.today&&<small>Previsão · recalibrada no dia do treino</small>}</>}
    </li>)}</ol>
    <details><summary>Como acompanhar a evolução</summary><p>Acertos nos exercícios, retenção e aplicação em partidas são medidas distintas. A comparação depende do número de oportunidades e de partidas, sem garantir ganho de rating.</p>{curriculum.checkpoints.map((point,index)=><p key={index}><strong>{horizons[point.horizon]??point.horizon}</strong> · {point.instructions}</p>)}</details>
    <details><summary>Fundamentos pedagógicos</summary><p>A distribuição por fase de rating sintetiza métodos de treinadores; os percentuais são uma heurística do produto, não uma prescrição publicada por eles.</p><ul>{curriculum.sources.map(source=><li key={source.work}><strong>{source.author}</strong>, <cite>{source.work}</cite>: {source.used_for}</li>)}</ul></details>
