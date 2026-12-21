@@ -221,10 +221,3 @@
 }
 .puzzle-clock input {width:5em}
 .puzzle-clock [role="timer"] {font-variant-numeric:tabular-nums;font-weight:650}
-
-.cb-board .square :is(.rank-label,.file-label) {
-  background:#242522;
-  color:#fff;
-  padding:0 2px;
-  border-radius:2px;
-}
