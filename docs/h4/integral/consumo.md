@@ -38,3 +38,24 @@ Consumo por sessão de modelo em tokens. A entrada sem cache é a diferença ent
 | Correção · Larguras | Desenvolvedor | gpt-6.2-sol · medium | 1 | 483.629 | 30.005 | 3.162 | 0 | 14.413 → 39.902 | 1 releituras reconhecidas |
 | Reteste · Largura móvel | UX | gpt-6.1-terra · medium | 1 | 269.407 | 24.244 | 1.312 | 0 | 12.201 → 32.138 | — |
 | Reteste · Retomada independente | QA | gpt-6.2-sol · medium | 1 | 1.078.867 | 50.858 | 2.081 | 0 | 13.456 → 62.806 | — |
+
+## Reconciliação por fase e papel
+
+Totais em tokens. A coluna raciocínio já está contida em saída. Some cache, entrada sem cache e saída uma única vez.
+
+| Fase e papel | Sessões | Entrada em cache | Entrada sem cache | Saída | Raciocínio na saída | Compactações | Releituras reconhecidas |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Inicial · principal e coordenação, incluindo integração H3 | 1, trecho até o pedido de continuação | 39.185.190 | 220.127 | 58.954 | 12.105 | 0 | 7 |
+| Inicial · delegadas | 13 | 10.126.584 | 492.171 | 41.091 | 4.941 | 0 | 4 |
+| Continuação integral · principal e coordenação | 1, trecho após o pedido de continuação | 51.917.552 | 713.263 | 54.528 | 12.201 | 0 | 18 |
+| Continuação integral · delegadas | 34 | 24.574.183 | 1.227.042 | 89.363 | 9.161 | 0 | 23 |
+| Fechamento residual · principal e coordenação | 1, até o corte | 10.084.868 | 158.871 | 30.540 | 6.176 | 0 | 8 |
+| Fechamento residual · delegadas | 3 | 1.255.774 | 90.650 | 5.502 | 536 | 0 | 8 |
+
+A primeira linha inclui H3 porque a coordenação já estava em andamento quando começou a H4. O corte anteriormente publicado na [H4 inicial](../consumo.md) media 31.284.944 em cache, 206.986 sem cache e 53.136 de saída, incluindo 10.883 de raciocínio. Entre esse corte e o pedido de continuação houve mais 7.900.246 em cache, 13.141 sem cache e 5.818 de saída, incluindo 1.222 de raciocínio. Esse acréscimo já consta na primeira linha. A terceira linha usa o delta até o último registro conciliado da sessão original, em 21 de dezembro às 16:29 UTC. As duas linhas de coordenação são intervalos da mesma sessão.
+
+As cinco tentativas interrompidas da continuação estão incluídas nas sessões delegadas. Somam 516.229 tokens em cache, 42.303 sem cache, 2.293 de saída e 15 de raciocínio. Na fase inicial houve uma tentativa que terminou com resposta recusada pelo esquema, já incluída no total delegado. Foram 12.299 de entrada sem cache e 18 de saída.
+
+Releituras reconhecidas contam padrões identificáveis pelo instrumento em comandos registrados. O número não inclui toda reabertura de arquivo ou texto recuperado. O registro mostra eventos de compactação e volumes de entrada por chamada, sem identificar quantos tokens pertencem à recuperação de contexto. Cache informa reutilização de entrada e não é medida de recuperação. A atribuição do trecho inicial exclusivamente à H4 e os tokens atribuíveis a cada releitura permanecem indeterminados.
+
+No fechamento residual, a coordenação tem corte em 2026-12-21 16:49:19 UTC, o último ponto conciliado usado nesta publicação. A publicação e a espera da CI depois desse corte ficam fora do total. As três delegações do recorte chegaram a resposta registrada. A primeira passagem visual examinou a base e a segunda conferiu as capturas corrigidas. A consulta Luna não produziu totais conciliados. A coordenação reconciliou as tabelas com os registros locais.
