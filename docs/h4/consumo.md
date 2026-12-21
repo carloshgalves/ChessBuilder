@@ -20,3 +20,5 @@ Valores reconciliados com os registros locais das sessões e a saída do CLI. O 
 | H3 → H4 · Integração e consolidação | Orquestrador | Sol 6.2 | 1 | 31.284.944 | 206.986 | 53.136 | 0 | 18.322 → 213.238 | Corte reconciliado durante o fechamento, com 7 releituras reconhecidas |
 
 O corte do orquestrador agrega a sessão de integração e consolidação inteira até a coleta. As linhas dos especialistas vêm de sessões separadas. Os totais acumulam entradas por chamada, inclusive contexto reutilizado. Os registros privados guardam os detalhes das tentativas de verificação, com falha de asserção de tabela na primeira CI da #97, correção do seletor de nome acessível e repetição da suíte.
+
+[Consumo da continuação integral da H4](integral/consumo.md).
