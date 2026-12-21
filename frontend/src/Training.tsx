@@ -104,6 +104,15 @@ export default function Training(){
   exitLabel={continuous?'Encerrar treino':'Voltar'} onExit={close}
   onDone={()=>{close();setMessage(continuous?'Você percorreu todas as posições disponíveis para estes filtros.':'Sessão concluída.')}}/>
 
+ if(saved&&context.mode==='free')return <section className="training-home">
+  <h1>Táticas</h1>
+  <div className="panel">
+   <h2>Treino em andamento</h2>
+   <p>{personalTactics[saved.query.personal_objective??'correction'].label} · Exercício {saved.seen.length}</p>
+   <button type="button" className="primary-action" onClick={()=>resume(saved)}>Retomar treino</button>
+  </div>
+ </section>
+
  const feedback=<>
   {error&&<p role="alert">{error}</p>}
   {message&&<p role="status">{message}</p>}
@@ -118,8 +127,6 @@ export default function Training(){
   <div className="training-heading"><h1>Táticas</h1></div>
   <form className="panel tactics-setup" onSubmit={e=>{e.preventDefault();void act(open,'session')}}>
    <h2>Configurar sessão</h2>
-   {saved&&context.mode==='free'&&<button type="button" className="primary-action"
-    onClick={()=>resume(saved)}>Retomar treino</button>}
    <fieldset className="tactics-origins" aria-describedby="tactics-origin-help" disabled={busy}>
     <legend>Origem dos exercícios</legend>
     <p id="tactics-origin-help">Marque uma ou mais origens para iniciar.</p>
@@ -165,7 +172,7 @@ export default function Training(){
     <label>Até<input type="date" value={end} onChange={e=>{setEnd(e.target.value);setPersonalOffset(0)}}/></label>
    </div></details>
    <div className="tactics-start">
-    <button type="submit" className="primary-action" disabled={busy||!sources.length||!!saved}>Iniciar sessão</button>
+    <button type="submit" className="primary-action" disabled={busy||!sources.length}>Iniciar sessão</button>
     {action.area==='session'&&feedback}
    </div>
   </form>

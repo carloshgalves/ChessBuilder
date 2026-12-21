@@ -34,7 +34,7 @@ with connect() as c:
   await go()
   await button('Criar coleção').click()
   await lab.page.getByLabel('Nome da coleção').fill('Coleção H4')
-  await lab.page.getByLabel('Ordem', {exact:true}).selectOption('fixed')
+  await lab.page.getByRole('combobox', {name:/^Ordem/}).selectOption('fixed')
   await button('Selecionar lote (2)').click()
   await button('Salvar coleção (2)').click()
   await button('Iniciar novo ciclo').click()

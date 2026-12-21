@@ -36,6 +36,7 @@ try {
  const pg=await fetch(lab.origin+'/api/books/candidates/'+candidate.id+'/pgn',{headers:lab.headers})
  assert.equal(pg.status,200)
  assert.ok((await pg.text()).includes('[FEN "'+fen+'"]'))
+ report.bookReviewContrast=await contrast(page,'revisão de livro')
  await page.getByLabel(/Soluções do autor/).fill('Qxf7#')
  await page.getByRole('combobox',{name:'Modo',exact:true}).selectOption('author')
  const publication=page.waitForResponse(response=>response.url().endsWith('/candidates/'+candidate.id+'/review'))
@@ -91,6 +92,6 @@ try {
 } finally {
  await lab.stop()
 }
-console.log(JSON.stringify({output,...report},null,2))
-
-assert.deepEqual([report.bookContrast,report.endgameContrast].flatMap(check=>check.violations),[])
+fs.writeFileSync(join(output,'results.json'),JSON.stringify(report,null,2))
+console.log(JSON.stringify({output,book:report.book,endgame:report.endgame},null,2))
+assert.deepEqual([report.bookReviewContrast,report.bookContrast,report.endgameContrast].flatMap(check=>check.violations),[])

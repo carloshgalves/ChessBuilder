@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import {execFileSync} from 'node:child_process'
 import {fileURLToPath} from 'node:url'
+import {contrast} from './contrast.mjs'
 import {Lab} from '../h2/lab.mjs'
 
 const lab = new Lab('H4-practice', 'H4', 'T3 · treino pessoal livre')
@@ -32,7 +33,10 @@ with connect() as c:
     for key, kind, theme in [('one', 'defense', 'fork'), ('two', 'defense', 'fork'),
                              ('wrong-objective', 'refutation', 'fork'),
                              ('wrong-theme', 'defense', 'pin')]:
-        insert_item(c, 'personal', None, None, None, chess.Board(), kind, [theme],
+        board = chess.Board()
+        if key != 'one':
+            board.remove_piece_at({'two': chess.A7, 'wrong-objective': chess.B7, 'wrong-theme': chess.C7}[key])
+        insert_item(c, 'personal', None, None, None, board, kind, [theme],
                     [['e2e4', 'e7e5', 'g1f3']], {'mode': 'line', 'played': 'd2d4'},
                     None, key)
 `)
@@ -47,12 +51,16 @@ with connect() as c:
   assert.equal(wrong.feedback, 'wrong')
   await button('Dica').click()
   await lab.page.getByText('Peça na casa e2', {exact: true}).waitFor()
+  assert.deepEqual((await contrast(lab.page,'erro e dica no treino pessoal')).violations, [])
   const partial = await move('e2e4')
   assert.deepEqual(partial.answers, ['e2e4', 'e7e5'])
   assert.equal(partial.hints, 1)
 
   async function resume(expected) {
     const read = lab.page.waitForResponse(r => r.url().endsWith('/items/' + expected.item.id + '/attempts/' + expected.id))
+    await button('Retomar treino').focus()
+    const colors = await contrast(lab.page,'retomada do treino pessoal')
+    assert.deepEqual(colors.violations, [])
     await button('Retomar treino').click()
     const result = await read
     assert.ok(result.ok(), await result.text())
