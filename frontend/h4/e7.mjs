@@ -24,6 +24,7 @@ try {
  await content.fill(fen)
  await button('Importar').click()
  await page.getByRole('button',{name:/^1 · A revisar$/}).click()
+ await page.getByText('Material H4 · Fixture local',{exact:true}).waitFor()
  await button('Confirmar posição reconhecida').waitFor()
  await button('Confirmar posição reconhecida').click()
  await page.getByRole('link',{name:'Baixar PGN',exact:true}).waitFor()
@@ -78,6 +79,11 @@ try {
  await lab.boot(true)
  const reopened=await lab.request('/training/items/'+item+'/start',{})
  assert.deepEqual(reopened.move_feedback,move.move_feedback)
+ await go('page=books')
+ await button('Material H4').click()
+ await lab.page.getByText('Material H4 · Fixture local',{exact:true}).waitFor()
+ assert.equal((await lab.request('/books/'+m.id+'/candidates'))[0].item_id,published.item_id)
+ report.book.resumed=true
  report.endgame={exact,feedback:move.move_feedback,resumed:true}
 } finally {
  await lab.stop()
