@@ -49,6 +49,10 @@
 .workspace nav{gap:17px}.nav-group{gap:3px}.nav-group-title{padding:5px 10px;color:var(--muted);font-weight:700;letter-spacing:.1em}.workspace nav button{min-height:38px;border-radius:6px;color:var(--muted)}.workspace nav button[aria-current=page]{color:var(--ink);box-shadow:none}.workspace aside footer{padding:0 10px;color:var(--muted)}
 .workspace main{padding:20px clamp(20px,3.5vw,56px) 64px}.workspace .app-topbar{padding-bottom:16px;margin-bottom:32px}.workspace h1{font-size:clamp(28px,3vw,40px);line-height:1.12;letter-spacing:-.035em}.workspace h2{font-size:19px;letter-spacing:-.015em}.workspace p{line-height:1.55}.workspace .panel{border-radius:8px;padding:20px}.workspace main button:not(.square):not(.board-theme-chip):not(.board-piece-chip){transition:background .15s,border-color .15s}.workspace main button:focus-visible,.workspace a:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
 .dashboard{max-width:1400px}.dashboard-heading{display:flex;justify-content:space-between;align-items:end;gap:24px;padding:12px 0 34px;border-bottom:1px solid var(--line)}.dashboard-heading h1{margin:10px 0}.dashboard-heading p{margin:0;font-size:16px}.dashboard-kicker{font-size:11px;letter-spacing:.13em;font-weight:750;color:var(--accent)}.dashboard-actions{display:flex;align-items:center;gap:20px;white-space:nowrap}.dashboard-actions a{text-decoration:none;font-weight:650}.dashboard-actions a span{margin-left:8px}.dashboard-actions .dashboard-primary{background:#87ad68;color:#142011;padding:13px 18px;border-radius:6px}.dashboard-primary:hover{background:#a1c782}.dashboard-summary-heading{display:flex;justify-content:space-between;align-items:end;gap:20px;margin:32px 0 14px}.dashboard-summary-heading h2{margin:0}.dashboard-summary-heading p{margin:5px 0 0}.dashboard-summary-heading .toolbar{margin:0}.dashboard-filters{border-top:1px solid var(--line);border-bottom:1px solid var(--line);margin-bottom:20px}.dashboard-filters summary{padding:13px 0;cursor:pointer;color:var(--muted);font-weight:600}.dashboard-filters .toolbar{padding:0 0 14px}.workspace .dashboard-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:0;background:var(--panel);border:1px solid var(--line);border-radius:8px;overflow:hidden;margin-bottom:28px}.workspace .dashboard-stats .stat{border:0;border-radius:0;border-right:1px solid var(--line);background:transparent;padding:20px}.dashboard-stats .stat span{font-size:13px}.dashboard-empty{border-top:1px solid var(--line);padding:10px 0 22px}.dashboard-empty p{margin-bottom:6px}.dashboard-empty a{text-decoration:none;font-weight:600}
+@media(max-width:760px){
+ .workspace .dashboard>.stat-grid:not(.dashboard-stats){grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr))}
+ .dashboard>.stat-grid:not(.dashboard-stats) .panel{overflow-wrap:anywhere}
+}
 .training-heading{margin-bottom:22px}.training-heading h1{margin:10px 0}
 @media(max-width:760px){.workspace,.workspace.nav-compact{grid-template-columns:minmax(0,1fr)}.workspace main{padding:14px 16px 40px}.workspace .app-topbar{margin-bottom:24px}.dashboard-heading,.dashboard-summary-heading{align-items:flex-start;flex-direction:column}.dashboard-heading{padding-top:4px}.dashboard-actions{flex-wrap:wrap}.dashboard-summary-heading{margin-top:24px}.workspace .dashboard-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.workspace .dashboard-stats .stat{border-bottom:1px solid var(--line)}}
 
@@ -104,8 +108,9 @@
 .workspace .review-workspace .replay-player-identity .replay-player-name{font-size:inherit;color:inherit}
 .workspace .review-workspace .replay-controls{justify-content:flex-start;align-items:center;flex-wrap:nowrap;margin:4px 0 8px}
 .workspace .review-workspace .replay-controls button{min-width:40px;min-height:40px}
-.review-position{display:flex;flex-wrap:wrap;gap:2px 8px;justify-content:flex-end;margin-inline-start:auto;font-size:13px;text-align:end}
-.review-position span{white-space:nowrap}
+.review-position{display:flex;flex-wrap:wrap;gap:2px 8px;justify-content:flex-end;min-width:0;margin-inline-start:auto;font-size:13px;text-align:end}
+.review-position span:first-child{overflow-wrap:anywhere}
+.review-position span:last-child{white-space:nowrap}
 .review-workspace .review-actions{padding:8px}
 .review-workspace .review-side>.replay-meta,.review-workspace .review-side>p{margin-inline:8px}
 @media(max-width:760px){
